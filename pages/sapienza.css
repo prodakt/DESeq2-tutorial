@@ -1,0 +1,12 @@
+/* Seminar-specific layout; shared styles remain unchanged. */
+.seminar-hero { background: #edf5f5; color: #173c49; border: 1px solid #d5e5e6; border-radius: 14px; padding: 1.5rem; margin: 1.2rem 0 2rem; }
+.seminar-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: .75rem; margin: 1rem 0; }
+.seminar-fact { background: white; border-radius: 8px; padding: .8rem; font-size: .88rem; }
+.seminar-fact p { margin: 0 0 .2rem; }
+.seminar-fact strong { font-size: 1.15rem; }
+a.seminar-button { display: inline-block; background: #1c5865; color: white; border-radius: 6px; padding: .55rem .9rem; text-decoration: none; }
+a.seminar-button:hover { background: #173c49; color: white; }
+.seminar-session { border: 1px solid #dce5e8; border-left: 4px solid #1c5865; border-radius: 8px; padding: 1.2rem 1.4rem; margin: 1.2rem 0; }
+.seminar-session h3, .seminar-checklist h3 { margin-top: 0; }
+.seminar-prep { margin-top: 2rem; }
+.seminar-checklist { background: #f0f6f7; color: #173c49; border-radius: 8px; padding: 1rem 1.3rem; margin: 1rem 0; }

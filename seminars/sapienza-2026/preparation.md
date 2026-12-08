@@ -1,6 +1,7 @@
 ## Before the seminar
 
-*Sapienza University of Rome · PhD participants*
+
+::: {.seminar-checklist}
 
 ### What to bring
 
@@ -8,6 +9,8 @@
 - Local copies of the teaching scripts and any required data.
 - Basic familiarity with R objects, scripts and data frames.
 - Internet access for the online functional enrichment service.
+
+:::
 
 ### Before arriving
 
@@ -22,4 +25,3 @@ Download the [repository ZIP](https://github.com/prodakt/DESeq2-tutorial/archive
 
 For participants who want to revisit RNA-seq laboratory methods, Illumina sequencing or statistical concepts, see the [official reference collection](https://github.com/prodakt/DESeq2-tutorial/blob/main/resources/references.md). The seminar assumes prior knowledge of RNA-seq fundamentals.
 
-Return to the [seminar programme](https://github.com/prodakt/DESeq2-tutorial/blob/main/seminars/sapienza-2026/README.md).
