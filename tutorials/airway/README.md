@@ -2,7 +2,9 @@
 
 Ten tutorial opisuje krok po kroku analizę danych RNA-Seq z ludzkich komórek mięśni gładkich dróg oddechowych (*human airway smooth muscle cells*) poddanych działaniu deksametazonu. Wykorzystujemy pakiet `DESeq2` do identyfikacji genów różnicowo eksprymowanych (DEG, *Differentially Expressed Genes*), `ggplot2` i `pheatmap` do wizualizacji danych oraz `gprofiler2` do analizy wzbogacenia funkcjonalnego (GO, KEGG, Reactome).
 
-Tutorial stanowi odpowiednik [analizy danych Pasilla](https://github.com/prodakt/DESeq2-tutorial/blob/main/README.md), rozszerzony o analizę eksperymentu sparowanego, stabilizację oszacowań log2 fold change, adnotację genów człowieka i dobór tła statystycznego w analizie funkcjonalnej. Podstawą metodyczną są oficjalne materiały Bioconductora: [rnaseqGene](https://bioconductor.org/packages/release/workflows/vignettes/rnaseqGene/inst/doc/rnaseqGene.html) oraz [DESeq2](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html).
+Tutorial stanowi odpowiednik [analizy danych Pasilla](../pasilla/README.md), rozszerzony o analizę eksperymentu sparowanego, stabilizację oszacowań log2 fold change, adnotację genów człowieka i dobór tła statystycznego w analizie funkcjonalnej. Podstawą metodyczną są oficjalne materiały Bioconductora: [rnaseqGene](https://bioconductor.org/packages/release/workflows/vignettes/rnaseqGene/inst/doc/rnaseqGene.html) oraz [DESeq2](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html).
+
+Skrypt [airway.R](airway.R) zawiera te same fragmenty kodu w tej samej kolejności, z numerowanymi sekcjami RStudio.
 
 > **Jak korzystać z tutorialu?** Uruchamiaj fragmenty kodu R kolejno, w jednej sesji R/RStudio. Każdy kolejny etap korzysta z obiektów utworzonych wcześniej. Nie trzeba pobierać plików FASTQ ani samodzielnie mapować odczytów. Dostęp do Internetu jest potrzebny podczas instalacji pakietów oraz analizy g:Profiler. Sekcje oznaczone jako rozszerzenia można pominąć bez wpływu na podstawową analizę.
 
@@ -112,7 +114,9 @@ packageVersion("DESeq2")
 packageVersion("airway")
 packageVersion("gprofiler2")
 
-# Katalog wyników: powstanie w bieżącym katalogu roboczym
+# Ustaw katalog główny swojego repozytorium (jeżeli potrzeba).
+# Przykład lokalny autora tutorialu – odkomentuj i dostosuj ścieżkę:
+# setwd("D:/GIT/GitHub/DESeq2-tutorial/")
 getwd()
 out_dir <- file.path("results", "airway")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
@@ -256,6 +260,16 @@ library_plot <- ggplot(sample_qc, aes(x = sample, y = library_size / 1e6,
        fill = "Treatment", title = "Library sizes") +
   theme_bw() + theme(axis.text.x = element_text(angle = 45, hjust = 1))
 print(library_plot)
+
+# Wspólny motyw i kolory wykresów publikacyjnych
+treatment_colors <- c(untrt = "#4575B4", trt = "#D73027")
+theme_publication <- function(base_size = 12) {
+  theme_bw(base_size = base_size, base_family = "sans") +
+    theme(panel.grid.minor = element_blank(),
+          panel.grid.major = element_line(color = "grey92", linewidth = 0.3),
+          plot.title = element_text(face = "bold"),
+          legend.position = "bottom")
+}
 ```
 
 Różna liczba przypisanych fragmentów nie musi oznaczać problemu technicznego; to jeden z powodów, dla których normalizacja jest niezbędna. Nie usuwamy próbek automatycznie na podstawie jednego wykresu.
@@ -287,20 +301,27 @@ PCA redukuje wymiarowość danych, umożliwiając przedstawienie próbek jako pu
 pca_data <- plotPCA(vsd_qc, intgroup = c("dex", "cell"),
                     ntop = 500, returnData = TRUE)
 percent_var <- round(100 * attr(pca_data, "percentVar"), 1)
+# Standardowy wykres DESeq2 jako punkt odniesienia
+print(plotPCA(vsd_qc, intgroup = c("dex", "cell")))
+# Identyfikatory próbek – kolumna name pochodzi z plotPCA()
+pca_data$sample <- pca_data$name
 
 pca_plot <- ggplot(pca_data, aes(PC1, PC2)) +
   geom_line(aes(group = cell), color = "grey65", linewidth = 0.5) +
   geom_point(aes(color = dex, shape = cell), size = 4) +
-  scale_color_manual(values = c(untrt = "#4575B4", trt = "#D73027")) +
+  geom_text_repel(aes(label = sample), size = 3, seed = 42,
+                  max.overlaps = Inf, show.legend = FALSE) +
+  scale_color_manual(values = treatment_colors,
+                     labels = c(untrt = "Untreated", trt = "Treated")) +
   labs(title = "PCA of airway samples (VST)",
        x = paste0("PC1: ", percent_var[1], "% variance"),
        y = paste0("PC2: ", percent_var[2], "% variance"),
        color = "Treatment", shape = "Cell line") +
-  coord_equal() + theme_bw()
+  coord_equal() + theme_publication()
 print(pca_plot)
 ```
 
-Linie łączą próbki należące do tego samego dawcy. Zwróć uwagę zarówno na efekt działania leku, jak i różnice pomiędzy liniami komórkowymi. VST nie usuwa efektu `cell`, a PCA nie jest testem różnicowej ekspresji. Procenty wariancji dotyczą genów użytych do obliczenia PCA.
+Kolor oznacza warunek eksperymentalny, kształt linię komórkową (dawcę), a etykieta identyfikator próbki SRR. Linie łączą próbki należące do tego samego dawcy. Zwróć uwagę zarówno na efekt działania leku, jak i różnice pomiędzy liniami komórkowymi. VST nie usuwa efektu `cell`, a PCA nie jest testem różnicowej ekspresji. Procenty wariancji dotyczą genów użytych do obliczenia PCA.
 
 ### 5.4. Sample Distance Heatmap
 
@@ -373,7 +394,7 @@ resultsNames(dds)
 
 ### 6.4. Pobranie wyników
 
-Wskazujemy porównanie jawnie, aby uniknąć pomyłek dotyczących kierunku zmiany. Parametr `alpha = 0.05` określa docelowy próg FDR wykorzystywany również podczas optymalizacji niezależnego filtrowania.
+Wskazujemy porównanie jawnie, aby uniknąć pomyłek dotyczących kierunku zmiany. Parametr `alpha = 0.05` określa docelowy próg FDR wykorzystywany podczas optymalizacji niezależnego filtrowania. **Uwaga:** nie jest to filtr nominalnych `pvalue` ani polecenie usunięcia wszystkich wierszy z `padj >= 0.05`. DESeq2 dobiera próg filtrowania na podstawie średnich znormalizowanych zliczeń, aby zwiększyć liczbę odrzuconych hipotez przy zadanym progu FDR; selekcję `padj < 0.05` wykonujemy jawnie później. `summary(res)` także korzysta z tego progu.
 
 ```r
 padj_threshold <- 0.05
@@ -406,7 +427,7 @@ Oszacowania dużych zmian przy niskich zliczeniach lub dużej niepewności mogą
 ```r
 coef_name <- "dex_trt_vs_untrt"
 stopifnot(coef_name %in% resultsNames(dds))
-res_shrunk <- lfcShrink(dds, coef = coef_name, type = "apeglm")
+res_shrunk <- lfcShrink(dds, coef = coef_name, res = res, type = "apeglm")
 head(res_shrunk)
 ```
 
@@ -539,7 +560,17 @@ Brak symbolu nie jest podstawą do usunięcia genu z wyników. Niektóre geny ni
 
 ### 9.1. Dispersion Plot
 
-Wykres dyspersji pokazuje zależność między średnią znormalizowaną ekspresją genu a oszacowaniem dyspersji. Pozwala ocenić dopasowanie trendu i wpływ stabilizacji oszacowań. Punkty uznane za odstające od trendu dyspersji mogą pozostać bez shrinkage w kierunku trendu.
+Dyspersja mówi nam, jak bardzo zliczenia danego genu różnią się między próbkami ponad zmienność oczekiwaną z samego losowego zliczania odczytów, po uwzględnieniu modelu eksperymentalnego. Dwa geny o podobnej średniej ekspresji mogą mieć zupełnie inną zmienność. W modelu ujemnym dwumianowym DESeq2 wariancja wynosi `mu + dispersion * mu^2`, gdzie `mu` jest oczekiwaną liczbą zliczeń. Im większa dyspersja, tym trudniej odróżnić efekt leczenia od naturalnej zmienności.
+
+Jak czytać wykres `plotDispEsts()`?
+
+- Oś X: średnia znormalizowanych zliczeń genu (skala logarytmiczna).
+- Oś Y: dyspersja (skala logarytmiczna), a nie log2FC ani wartość p.
+- Czarne punkty: wstępne oszacowania dyspersji poszczególnych genów.
+- Czerwona linia: trend dyspersji zależny od średniej ekspresji, oszacowany na podstawie wielu genów.
+- Niebieskie punkty: końcowe oszacowania dyspersji użyte w modelu, zwykle ustabilizowane w kierunku trendu.
+
+Przy czterech parach próbek oszacowania dyspersji dla pojedynczych genów bywają niepewne. DESeq2 wykorzystuje informację z innych genów, aby uzyskać stabilniejsze oszacowania. Geny o wyjątkowo wysokiej dyspersji mogą pozostać bez tego rodzaju stabilizacji. Nie oczekujemy, że wszystkie punkty będą leżeć dokładnie na czerwonej linii. Wykres służy do diagnostyki dopasowania, nie do samodzielnego wybierania DEG ani automatycznego odrzucania genów.
 
 ```r
 plotDispEsts(dds, main = "Dispersion estimates - airway")
@@ -547,16 +578,93 @@ plotDispEsts(dds, main = "Dispersion estimates - airway")
 
 ### 9.2. MA Plot
 
-Na osi X przedstawiona jest średnia znormalizowana ekspresja, na osi Y log2FoldChange. Kolor wyróżnia geny istotne przy przyjętym `alpha`. Kryterium koloru w `plotMA()` dotyczy `padj`, a nie dodatkowego filtra log2FoldChange z punktu 7.3. Trójkąty mogą oznaczać punkty poza zakresem osi Y.
+Na osi X przedstawiona jest średnia znormalizowana ekspresja, na osi Y log2FoldChange. Standardowa funkcja `plotMA()` wyróżnia geny według `padj`; nie rozróżnia naszego dodatkowego kryterium wielkości efektu. Trójkąty na brzegu wykresu oznaczają wartości poza zakresem osi Y.
+
+#### 9.2.1. Standardowy MA Plot – przed i po shrinkage
 
 ```r
 # Porównanie efektów przed i po shrinkage na tych samych osiach
 old_par <- par(mfrow = c(1, 2))
 plotMA(res, alpha = padj_threshold, ylim = c(-5, 5), main = "Wald estimates")
-abline(h = c(-1, 1), lty = 2, col = "grey50")
+abline(h = c(-log2FC_threshold, log2FC_threshold), lty = 2, col = "grey50")
 plotMA(res_shrunk, alpha = padj_threshold, ylim = c(-5, 5), main = "apeglm shrinkage")
-abline(h = c(-1, 1), lty = 2, col = "grey50")
+abline(h = c(-log2FC_threshold, log2FC_threshold), lty = 2, col = "grey50")
 par(old_par)
+```
+
+#### 9.2.2. Własny MA Plot – cztery kategorie genów
+
+Przygotowujemy wspólną klasyfikację dla MA i Volcano Plot. Oba wykresy publikacyjne korzystają z nieskurczonego `log2FoldChange` oraz `padj` z tego samego testu Walda, tak jak lista DEG z rozdziału 7. Brak `padj` oznacza brak podstaw do zaklasyfikowania genu; takie geny pozostają w pełnej tabeli, ale nie są prezentowane na wykresach czterokategorialnych.
+
+| Kategoria | Kryterium | Kolor |
+|---|---|---|
+| Neither criterion | Oba warunki niespełnione | Szary |
+| LFC only | `abs(log2FoldChange) > 1`, `padj >= 0.05` | Pomarańczowy |
+| Adjusted p only | `abs(log2FoldChange) <= 1`, `padj < 0.05` | Niebieski |
+| Both criteria (DEG) | `abs(log2FoldChange) > 1`, `padj < 0.05` | Czerwony |
+
+Przy zmianie progów w rozdziale 6.4 należy ponownie wykonać selekcję DEG oraz kolejne etapy. Kolor czerwony na MA i Volcano oznacza spełnienie obu kryteriów, niezależnie od kierunku zmiany. Kierunek odczytujemy z osi log2FC.
+
+```r
+# Wspólna klasyfikacja genów – raz, dla obu wykresów
+plot_levels <- c("Neither criterion", "LFC only", "Adjusted p only",
+                 "Both criteria (DEG)")
+plot_colors <- setNames(c("grey75", "#E69F00", "#0072B2", "#D73027"),
+                       plot_levels)
+
+lfc_ok <- abs(res_sig$log2FoldChange) > log2FC_threshold
+padj_ok <- res_sig$padj < padj_threshold
+res_sig$plot_class <- factor(ifelse(lfc_ok & padj_ok, plot_levels[4],
+                                    ifelse(lfc_ok, plot_levels[2],
+                                           ifelse(padj_ok, plot_levels[3], plot_levels[1]))),
+                             levels = plot_levels)
+res_tab$plot_class <- as.character(res_sig$plot_class[match(res_tab$gene_id, res_sig$gene_id)])
+res_tab$plot_class[is.na(res_tab$plot_class)] <- "Not classified"
+DEG <- res_sig[res_sig$plot_class == plot_levels[4], ]
+DEG <- DEG[order(DEG$padj), ]
+DEG_up <- DEG[DEG$significant == "Up-regulated", ]
+DEG_down <- DEG[DEG$significant == "Down-regulated", ]
+table(res_sig$plot_class)
+
+# Trzy geny do oznaczenia: zmień symbole lub identyfikatory Ensembl
+selected_genes <- c("CRISPLD2", "FKBP5", "DUSP1")
+label_ids <- character()
+for (g in selected_genes) {
+  hits <- which(res_sig$gene_id == g | res_sig$ensembl_id == g |
+                  (!is.na(res_sig$symbol) & res_sig$symbol == g))
+  if (length(hits) == 1) {
+    label_ids <- c(label_ids, res_sig$gene_id[hits])
+  } else {
+    message("Nie znaleziono jednoznacznego genu w tabeli do wykresów: ", g,
+            ". W razie potrzeby podaj pełny identyfikator Ensembl.")
+  }
+}
+label_ids <- unique(label_ids)
+res_sig[res_sig$gene_id %in% label_ids,
+        c("gene_id", "label", "log2FoldChange", "padj", "plot_class")]
+```
+
+Trzy symbole są propozycją do samodzielnej zmiany. Nie zastępujemy automatycznie brakujących genów innymi, aby etykiety pozostawały zgodne z wyborem użytkownika. Jeśli mapowanie symbolu jest niejednoznaczne, należy podać konkretny identyfikator Ensembl. Geny do etykiet nie muszą być DEG.
+
+```r
+ma_data <- res_sig[is.finite(res_sig$baseMean) & res_sig$baseMean > 0, ]
+ma_data <- ma_data[order(ma_data$plot_class), ]
+ma_labels <- ma_data[ma_data$gene_id %in% label_ids, ]
+
+ma_plot <- ggplot(ma_data, aes(baseMean, log2FoldChange, color = plot_class)) +
+  geom_point(alpha = 0.55, size = 1.2) +
+  scale_x_log10() +
+  scale_color_manual(values = plot_colors, drop = FALSE) +
+  geom_hline(yintercept = 0, color = "grey50", linewidth = 0.3) +
+  geom_hline(yintercept = c(-log2FC_threshold, log2FC_threshold),
+             linetype = "dashed", color = "grey40") +
+  geom_text_repel(data = ma_labels, aes(label = label), color = "black",
+                  size = 3, seed = 42, max.overlaps = Inf, show.legend = FALSE) +
+  labs(title = "MA plot: dexamethasone vs control",
+       x = "Mean normalized counts (log10 scale)", y = "Log2 fold change",
+       color = NULL) + theme_publication() +
+  guides(color = guide_legend(nrow = 2, override.aes = list(alpha = 1, size = 3)))
+print(ma_plot)
 ```
 
 ### 9.3. Transformacja VST po dopasowaniu modelu
@@ -570,81 +678,165 @@ Tutaj korzystamy z trendu dyspersji oszacowanego przy uwzględnieniu projektu ek
 
 ### 9.4. Volcano Plot
 
-Volcano Plot przedstawia wielkość efektu na osi X i `-log10(padj)` na osi Y. Używamy nieskurczonych oszacowań efektu, tak aby położenie punktów odpowiadało regule klasyfikacji przyjętej w rozdziale 7. Dodatkowo zaznaczymy wybrane geny o najmniejszych wartościach `padj` w obu kierunkach.
+Volcano Plot przedstawia wielkość efektu na osi X i `-log10(padj)` na osi Y. Wysokie punkty mają małe skorygowane wartości p; punkty daleko od zera mają duży oszacowany efekt. Stosujemy te same cztery kategorie kolorów oraz te same trzy wybrane geny co na MA Plot. Linie przerywane wyznaczają progi selekcji.
+
+#### 9.4.1. Pełny zakres wykresu
 
 ```r
-volcano_data <- res_sig
+volcano_data <- res_sig[order(res_sig$plot_class), ]
 # Ochrona przed -log10(0) wskutek numerycznego zaokrąglenia
 volcano_data$minus_log10_padj <- -log10(pmax(volcano_data$padj, .Machine$double.xmin))
-volcano_data$significant <- factor(volcano_data$significant,
-                                  levels = c("Down-regulated", "Not selected", "Up-regulated"))
-
-label_ids <- c(head(DEG_up$gene_id, 5), head(DEG_down$gene_id, 5))
 label_data <- volcano_data[volcano_data$gene_id %in% label_ids, ]
 
 volcano_plot <- ggplot(volcano_data, aes(log2FoldChange, minus_log10_padj,
-                                         color = significant)) +
+                                         color = plot_class)) +
   geom_point(alpha = 0.55, size = 1.25) +
-  scale_color_manual(values = c("Down-regulated" = "#4575B4",
-                                "Not selected" = "grey75",
-                                "Up-regulated" = "#D73027"), drop = FALSE) +
+  scale_color_manual(values = plot_colors, drop = FALSE) +
   geom_vline(xintercept = c(-log2FC_threshold, log2FC_threshold),
              linetype = "dashed", color = "grey40") +
   geom_hline(yintercept = -log10(padj_threshold),
              linetype = "dashed", color = "grey40") +
-  geom_text_repel(data = label_data, aes(label = label),
+  geom_text_repel(data = label_data, aes(label = label), color = "black",
                   size = 3, seed = 42, max.overlaps = Inf, show.legend = FALSE) +
   labs(title = "Differential expression: dexamethasone vs control",
        x = "Log2 fold change", y = "-Log10 adjusted p-value", color = NULL) +
-  theme_bw() + theme(legend.position = "bottom")
+  theme_publication() +
+  guides(color = guide_legend(nrow = 2, override.aes = list(alpha = 1, size = 3)))
 print(volcano_plot)
 ```
 
-Wyższe położenie punktu oznacza mniejszą wartość `padj`, a nie większą zmianę biologiczną. Szare punkty mogą obejmować także geny istotne statystycznie, które nie spełniają progu wielkości efektu. Geny z brakiem `padj` nie pojawiają się na tym wykresie. Wykres po shrinkage można przygotować analogicznie, ale należy jasno zaznaczyć zmianę osi i odpowiednio zdefiniować klasyfikację kolorów.
+#### 9.4.2. Wersja ograniczona do log2FC od −5 do 5 i −log10(padj) do 50
 
-### 9.5. Heatmap genów różnicowo eksprymowanych
-
-Wybieramy do 50 genów z najmniejszymi wartościami `padj`. Dla każdego genu standaryzujemy przetransformowane wartości względem jego średniej i odchylenia standardowego (z-score). Kolory opisują względną ekspresję genu pomiędzy próbkami, a nie jego bezwzględną ekspresję.
+Wersja do publikacji, gdy pojedyncze ekstremalne wartości utrudniają odczytanie większości punktów. Żaden gen nie jest usuwany z powodu przekroczenia zakresu. Trójkąty skierowane w górę przy górnej krawędzi reprezentują wartości `-log10(padj) > 50`. Punkty przekraczające wyłącznie zakres X oznaczamy rombami przy odpowiedniej bocznej krawędzi, aby nie sugerować im sztucznie bardzo małego `padj`. Jeśli przekroczone są obie osie, punkt otrzymuje trójkąt przy górnym narożniku. Współrzędne w oryginalnej tabeli pozostają niezmienione.
 
 ```r
+x_limit <- 5
+y_limit <- 50
+volcano_capped <- volcano_data
+volcano_capped$outside_x <- abs(volcano_capped$log2FoldChange) > x_limit
+volcano_capped$outside_y <- volcano_capped$minus_log10_padj > y_limit
+volcano_capped$x_plot <- pmax(-x_limit, pmin(x_limit, volcano_capped$log2FoldChange))
+volcano_capped$y_plot <- pmin(y_limit, volcano_capped$minus_log10_padj)
+volcano_capped$point_type <- factor(
+  ifelse(volcano_capped$outside_y, "Above Y limit",
+         ifelse(volcano_capped$outside_x, "Beyond X limit", "Within limits")),
+  levels = c("Within limits", "Beyond X limit", "Above Y limit"))
+print(table(volcano_capped$point_type))
+
+capped_labels <- volcano_capped[volcano_capped$gene_id %in% label_ids, ]
+volcano_capped_plot <- ggplot(volcano_capped, aes(x_plot, y_plot, color = plot_class)) +
+  geom_point(aes(shape = point_type), alpha = 0.65, size = 1.65) +
+  scale_color_manual(values = plot_colors, drop = FALSE) +
+  scale_shape_manual(values = c("Within limits" = 16, "Beyond X limit" = 18,
+                                "Above Y limit" = 17), drop = FALSE) +
+  geom_vline(xintercept = c(-log2FC_threshold, log2FC_threshold),
+             linetype = "dashed", color = "grey40") +
+  geom_hline(yintercept = -log10(padj_threshold),
+             linetype = "dashed", color = "grey40") +
+  geom_text_repel(data = capped_labels, aes(label = label), color = "black",
+                  size = 3, seed = 42, max.overlaps = Inf, show.legend = FALSE) +
+  scale_x_continuous(breaks = seq(-5, 5, 1)) +
+  scale_y_continuous(breaks = seq(0, 50, 10)) +
+  coord_cartesian(xlim = c(-x_limit, x_limit), ylim = c(0, y_limit)) +
+  labs(title = "Differential expression: restricted display",
+       x = "Log2 fold change", y = "-Log10 adjusted p-value",
+       color = NULL, shape = NULL,
+       caption = "Boundary symbols indicate values outside the displayed range.") +
+  theme_publication() +
+  guides(color = guide_legend(nrow = 2, override.aes = list(alpha = 1, size = 3)))
+print(volcano_capped_plot)
+```
+
+### 9.5. Heatmap genów
+
+#### 9.5.1. Heatmap w stylu oficjalnego rnaseqGene
+
+Najpierw odtwarzamy podejście z oficjalnego workflow: 20 genów o największej wariancji w danych VST, niezależnie od tego, czy zostały zaklasyfikowane jako DEG. Odejmujemy średnią każdego genu i pozwalamy algorytmowi klastrować zarówno geny, jak i próbki. Wartości są wycentrowane, ale nie dzielimy ich przez odchylenie standardowe.
+
+```r
+vst_mat <- assay(vsd)
+row_var <- apply(vst_mat, 1, var)
+top_var_ids <- head(order(row_var, decreasing = TRUE), 20)
+mat_var <- vst_mat[top_var_ids, , drop = FALSE]
+mat_var <- sweep(mat_var, 1, rowMeans(mat_var), FUN = "-")
+annotation <- as.data.frame(colData(vsd)[, c("cell", "dex")])
+heatmap_original <- pheatmap(mat_var, annotation_col = annotation,
+                             main = "Top variable genes (centered VST)",
+                             silent = TRUE)
+grid::grid.newpage()
+grid::grid.draw(heatmap_original$gtable)
+```
+
+#### 9.5.2. Heatmap publikacyjna – wybrane DEG, zielony–czarny–czerwony
+
+Wybieramy maksymalnie 50 genów z najmniejszymi `padj` spośród DEG (`abs(log2FC) > 1` i `padj < 0.05`). Każdy gen standaryzujemy do z-score. Zielony oznacza względnie niską ekspresję, czarny średnią, czerwony względnie wysoką ekspresję danego genu. Skala jest symetryczna względem zera; barwy nie oznaczają bezpośrednio ujemnego i dodatniego log2FC. Próbki porządkujemy najpierw według warunku (wszystkie untreated, następnie wszystkie treated), a w obrębie grup według tej samej kolejności linii komórkowych. Nie klastrujemy kolumn, aby nie zmienić tej kolejności. Geny nadal podlegają klastrowaniu.
+
+```r
+heatmap_n_genes <- 50
+# NULL = automatyczny wybór DEG; opcjonalnie wektor pełnych gene_id z DEG
+heatmap_gene_ids <- NULL
 gene_heatmap <- NULL
-if (nrow(DEG) >= 2) {
-  top_ids <- head(DEG$gene_id, 50)
-  mat <- assay(vsd)[top_ids, , drop = FALSE]
+heatmap_matrix <- NULL
+if (is.null(heatmap_gene_ids)) {
+  top_ids <- head(DEG$gene_id, heatmap_n_genes)
+} else {
+  top_ids <- intersect(unique(heatmap_gene_ids), DEG$gene_id)
+  if (length(top_ids) < length(unique(heatmap_gene_ids))) {
+    message("Pominięto identyfikatory, których nie ma na liście DEG.")
+  }
+}
+if (length(top_ids) >= 2) {
+  mat <- vst_mat[top_ids, , drop = FALSE]
   # Usunięcie wierszy o zerowej wariancji przed standaryzacją
   mat <- mat[apply(mat, 1, sd) > 0, , drop = FALSE]
   if (nrow(mat) >= 2) {
     mat_z <- t(scale(t(mat)))
     rn <- res_tab$label[match(rownames(mat_z), res_tab$gene_id)]
-    rownames(mat_z) <- make.unique(rn)
-    annotation <- as.data.frame(colData(vsd)[, c("cell", "dex")])
-    # Zachowanie kolejności par próbek
-    ord <- order(vsd$cell, vsd$dex)
-    gene_heatmap <- pheatmap(mat_z[, ord, drop = FALSE],
+    # Zachowanie oryginalnych identyfikatorów w macierzy do eksportu
+    ord <- order(vsd$dex, vsd$cell)
+    heatmap_matrix <- mat_z[, ord, drop = FALSE]
+    plot_mat <- heatmap_matrix
+    rownames(plot_mat) <- make.unique(rn)
+    z_lim <- max(abs(plot_mat))
+    ann_colors <- list(dex = treatment_colors)
+    gene_heatmap <- pheatmap(plot_mat,
                              annotation_col = annotation,
+                             annotation_colors = ann_colors,
+                             labels_col = paste(vsd$cell[ord], vsd$dex[ord], sep = " / "),
                              cluster_cols = FALSE,
-                             col = colorRampPalette(rev(brewer.pal(11, "RdBu")))(101),
+                             gaps_col = sum(vsd$dex == "untrt"),
+                             col = colorRampPalette(c("#00B050", "#000000", "#E31A1C"))(101),
+                             breaks = seq(-z_lim, z_lim, length.out = 102),
                              main = "Top DEG - row z-scores",
                              fontsize_row = 7, angle_col = 45, silent = TRUE)
     grid::grid.newpage()
     grid::grid.draw(gene_heatmap$gtable)
+  } else {
+    message("Za mało genów o niezerowej wariancji do heatmapy.")
   }
 } else {
   message("Za mało DEG do przygotowania heatmapy.")
 }
 ```
 
-Klastrowanie genów wybranych na podstawie wyników DE nie jest niezależnym dowodem na separację grup. Jest ilustracją wzorców zmian wcześniej zidentyfikowanych przez model statystyczny.
+Klastrowanie genów wybranych na podstawie wyników DE nie jest niezależnym dowodem na separację grup. Jest ilustracją wzorców zmian wcześniej zidentyfikowanych przez model statystyczny. Heatmapa top-variable ma inny cel niż heatmapa DEG: eksploruje zmienność bez selekcji na podstawie testu DE.
 
 ### 9.6. Counts Plot for Single Gene
 
-Wybieramy najbardziej istotny gen z listy DEG i przedstawiamy znormalizowane zliczenia osobno dla każdej próbki. Linie łączą próbki pochodzące od tej samej linii komórkowej, dzięki czemu możemy zobaczyć, czy kierunek odpowiedzi jest zgodny między dawcami.
+Wybieramy najbardziej istotny gen z listy DEG. Trzy wizualizacje pokazują te same próbki w różnych formach: standardowy wykres DESeq2, wykres sparowany i wykres słupkowy z indywidualnymi obserwacjami. W razie potrzeby podmień `top_gene` na wybrany pełny identyfikator Ensembl z obiektu `dds`.
 
 ```r
 counts_plot <- NULL
+counts_barplot <- NULL
+gene_summary <- NULL
 if (nrow(DEG) > 0) {
   top_gene <- DEG$gene_id[1]
   top_label <- DEG$label[1]
+
+  # 1. Standardowy wykres jak w oficjalnym tutorialu
+  plotCounts(dds, gene = top_gene, intgroup = "dex")
+
+  # 2. Wykres z parami biologicznymi (pseudocount 0.5 dla skali log)
   gene_counts <- plotCounts(dds, gene = top_gene,
                             intgroup = c("dex", "cell"), returnData = TRUE,
                             normalized = TRUE, pc = 0.5)
@@ -653,14 +845,37 @@ if (nrow(DEG) > 0) {
     scale_y_log10() +
     labs(title = paste("Normalized counts:", top_label), subtitle = top_gene,
          x = "Treatment", y = "Normalized counts + 0.5 (log10 scale)",
-         color = "Cell line") + theme_bw()
+         color = "Cell line") + theme_publication()
   print(counts_plot)
+
+  # 3. Wykres słupkowy: średnia +/- SD i wszystkie 4 pomiary w każdej grupie
+  # Do wykresu liniowego na osi Y używamy zliczeń bez pseudocount.
+  gene_bar_data <- data.frame(sample = colnames(dds), cell = dds$cell,
+                              dex = dds$dex,
+                              count = as.numeric(counts(dds, normalized = TRUE)[top_gene, ]))
+  gene_summary <- gene_bar_data %>%
+    group_by(dex) %>%
+    summarise(n = n(), mean_count = mean(count), sd_count = sd(count), .groups = "drop")
+  print(gene_summary)
+  counts_barplot <- ggplot(gene_summary, aes(dex, mean_count)) +
+    geom_col(aes(fill = dex), width = 0.6, alpha = 0.7, color = "black") +
+    geom_errorbar(aes(ymin = pmax(0, mean_count - sd_count),
+                      ymax = mean_count + sd_count), width = 0.15) +
+    geom_point(data = gene_bar_data, aes(x = dex, y = count, shape = cell),
+               inherit.aes = FALSE, size = 3,
+               position = position_jitter(width = 0.10, height = 0, seed = 42)) +
+    scale_fill_manual(values = treatment_colors, guide = "none") +
+    labs(title = paste("Normalized counts:", top_label), subtitle = top_gene,
+         x = "Treatment", y = "Normalized counts (mean +/- SD)", shape = "Cell line",
+         caption = "Points: biological samples; bars: mean; whiskers: SD.") +
+    theme_publication()
+  print(counts_barplot)
 } else {
   message("Brak DEG - pominięto wykres pojedynczego genu.")
 }
 ```
 
-Dodanie 0,5 do zliczeń pozwala przedstawić także wartości zerowe na osi logarytmicznej. Wykres pokazuje poszczególne obserwacje, a nie cztery niezależne pomiary efektu leku oszacowane przez model.
+**Znaczenie dla publikacji:** RT-qPCR jest często stosowaną metodą niezależnego potwierdzenia wyników RNA-seq dla wybranych genów. Nie jest jednak uniwersalnym obowiązkiem każdego czasopisma ani automatycznie niezależną walidacją biologiczną: pomiar tych samych próbek inną techniką potwierdza zgodność metod, a nowe niezależne próbki dostarczają walidacji biologicznej. Wykres słupkowy powyżej przypomina sposób prezentacji wyników qPCR, ale pokazuje wyłącznie znormalizowane zliczenia RNA-seq – nie wartości Ct, ΔΔCt ani wyniki qPCR. SD opisuje rozrzut obserwacji w grupie, nie błąd estymacji efektu z modelu sparowanego. Dolna granica słupka błędu jest przycięta do zera, ponieważ zliczenia są nieujemne. Do wnioskowania o efekcie leczenia nadal służy model DESeq2, a nie osobny test na słupkach.
 
 ### 9.7. Wykres wybranego biologicznie genu (rozszerzenie)
 
@@ -781,11 +996,13 @@ Fold enrichment informuje, ile razy obserwowany udział genów terminu w zapytan
 ### 10.5. Standardowy wykres g:Profiler
 
 ```r
+gost_static_plot <- NULL
 if (!is.null(gost_res) && nrow(gost_res$result) > 0) {
   gost_plot <- gprofiler2::gostplot(gost_res, capped = TRUE, interactive = TRUE)
   print(gost_plot)
-  # Wersja statyczna:
-  # print(gprofiler2::gostplot(gost_res, capped = TRUE, interactive = FALSE))
+  # Wersja statyczna do publikacji i eksportu
+  gost_static_plot <- gprofiler2::gostplot(gost_res, capped = TRUE, interactive = FALSE)
+  print(gost_static_plot)
 }
 ```
 
@@ -961,6 +1178,25 @@ Jest to analiza wrażliwości wykorzystująca ustaloną tabelę wyników, a nie 
 ### 12.1. Eksport tabel
 
 ```r
+# Tabele podsumowujące do publikacji (anglojęzyczne nagłówki)
+sample_metadata <- data.frame(sample = rownames(coldata), coldata, check.names = FALSE)
+write.csv(sample_metadata, file.path(out_dir, "sample_metadata.csv"), row.names = FALSE)
+deg_summary <- data.frame(category = c("Input genes", "After pre-filtering",
+                                       "Genes with available padj and finite LFC",
+                                       "DEG", "Up-regulated", "Down-regulated"),
+                          n = c(n_genes_original, nrow(dds), nrow(res_sig),
+                                nrow(DEG), nrow(DEG_up), nrow(DEG_down)))
+write.csv(deg_summary, file.path(out_dir, "DEG_summary.csv"), row.names = FALSE)
+top_deg_table <- rbind(head(DEG_up, 10), head(DEG_down, 10))
+write.csv(top_deg_table, file.path(out_dir, "top_DEG.csv"), row.names = FALSE)
+if (!is.null(gene_summary)) {
+  write.csv(gene_summary, file.path(out_dir, "single_gene_summary.csv"), row.names = FALSE)
+}
+if (!is.null(heatmap_matrix)) {
+  write.csv(data.frame(gene_id = rownames(heatmap_matrix), heatmap_matrix,
+                       check.names = FALSE),
+            file.path(out_dir, "heatmap_DEG_zscores.csv"), row.names = FALSE)
+}
 write.csv(sample_qc, file.path(out_dir, "sample_QC.csv"), row.names = FALSE)
 write.csv(normalization_tab, file.path(out_dir, "size_factors.csv"), row.names = FALSE)
 write.csv(na_summary, file.path(out_dir, "missing_values_summary.csv"), row.names = FALSE)
@@ -993,7 +1229,7 @@ if (!is.null(gost_res)) {
 
 ### 12.2. Eksport wykresów do publikacji
 
-PDF i SVG zachowują grafikę wektorową; PNG z odpowiednią rozdzielczością może być użyteczny w prezentacjach i materiałach dydaktycznych. Ustawiaj rozmiar i proporcje zgodnie z wymaganiami czasopisma.
+PDF i SVG zachowują grafikę wektorową; PNG w rozdzielczości 600 dpi może być użyteczny w prezentacjach i materiałach dydaktycznych. Ustawiaj rozmiar i proporcje zgodnie z wymaganiami czasopisma.
 
 ```r
 # Funkcja zapisująca wykres ggplot w trzech formatach
@@ -1004,17 +1240,22 @@ save_figure <- function(plot, name, width = 7, height = 5) {
     ggsave(file.path(out_dir, paste0(name, ".svg")), plot = plot,
            device = svglite::svglite, width = width, height = height, units = "in")
     ggsave(file.path(out_dir, paste0(name, ".png")), plot = plot,
-           width = width, height = height, units = "in", dpi = 300)
+           width = width, height = height, units = "in", dpi = 600)
   }
 }
 save_figure(library_plot, "library_sizes")
 save_figure(pca_plot, "PCA")
+save_figure(ma_plot, "MA_publication", width = 8, height = 6)
 save_figure(volcano_plot, "volcano", width = 8, height = 6)
+save_figure(volcano_capped_plot, "volcano_restricted", width = 9, height = 7)
+save_figure(counts_barplot, "single_gene_barplot", width = 6, height = 5)
+save_figure(gost_static_plot, "gprofiler_Manhattan", width = 12, height = 8)
 save_figure(counts_plot, "single_gene_counts")
 save_figure(functional_plot, "GO_BP_dotplot", width = 10, height = 12)
 
 # Eksport heatmap (obiekty grid/gtable)
 save_figure(sample_heatmap$gtable, "sample_distances", width = 8, height = 7)
+save_figure(heatmap_original$gtable, "top_variable_genes_heatmap", width = 8, height = 8)
 if (!is.null(gene_heatmap)) {
   save_figure(gene_heatmap$gtable, "top_DEG_heatmap", width = 8, height = 12)
 }
@@ -1027,8 +1268,16 @@ dev.off()
 pdf(file.path(out_dir, "MA_comparison.pdf"), width = 10, height = 5)
 par(mfrow = c(1, 2))
 plotMA(res, alpha = padj_threshold, ylim = c(-5, 5), main = "Wald estimates")
+abline(h = c(-log2FC_threshold, log2FC_threshold), lty = 2, col = "grey50")
 plotMA(res_shrunk, alpha = padj_threshold, ylim = c(-5, 5), main = "apeglm shrinkage")
+abline(h = c(-log2FC_threshold, log2FC_threshold), lty = 2, col = "grey50")
 dev.off()
+
+if (nrow(DEG) > 0) {
+  pdf(file.path(out_dir, "single_gene_counts_standard.pdf"), width = 6, height = 5)
+  plotCounts(dds, gene = top_gene, intgroup = "dex")
+  dev.off()
+}
 ```
 
 ### 12.3. Zapis obiektów R, parametrów i wersji oprogramowania
@@ -1045,6 +1294,9 @@ parameters <- list(
   min_count = 10, min_samples = as.integer(min_samples),
   alpha = padj_threshold, abs_log2FC = log2FC_threshold,
   DEG_rule = "padj < alpha and abs(unshrunk log2FoldChange) > abs_log2FC",
+  selected_genes = selected_genes, label_gene_ids = label_ids,
+  heatmap_n_genes = heatmap_n_genes, heatmap_gene_ids = top_ids,
+  volcano_limits = c(x = x_limit, y = y_limit), figure_dpi = 600,
   shrinkage = "apeglm", organism = "hsapiens",
   enrichment_sources = functional_sources, enrichment_correction = "g_SCS",
   enrichment_domain = "custom_annotated",
