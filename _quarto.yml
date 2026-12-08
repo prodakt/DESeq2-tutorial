@@ -1,0 +1,46 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+  - index.qmd
+  - pages/*.qmd
+  resources:
+  - scripts/*.R
+website:
+  title: DESeq2 Tutorial
+  description: RNA-seq differential expression analysis, functional enrichment and
+    scientific visualization
+  repo-url: https://github.com/prodakt/DESeq2-tutorial
+  navbar:
+    background: light
+    left:
+    - href: index.qmd
+      text: Home
+    - href: pages/tutorials.qmd
+      text: Tutorials
+    - href: pages/exercises.qmd
+      text: Exercises
+    - href: pages/datasets.qmd
+      text: Datasets
+    - href: pages/resources.qmd
+      text: Resources
+    - href: pages/seminars.qmd
+      text: Seminars
+    right:
+    - icon: github
+      href: https://github.com/prodakt/DESeq2-tutorial
+      aria-label: GitHub repository
+  page-footer:
+    left: DESeq2 Tutorial | Educational materials
+    right: '[Source on GitHub](https://github.com/prodakt/DESeq2-tutorial)'
+  search: true
+format:
+  html:
+    theme: cosmo
+    css: pages/styles.css
+    toc: true
+    code-copy: true
+    code-overflow: wrap
+    link-external-newwindow: true
+execute:
+  enabled: false

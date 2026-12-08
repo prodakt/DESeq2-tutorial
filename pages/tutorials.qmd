@@ -1,0 +1,15 @@
+---
+title: Tutorials
+---
+
+{{< include ../tutorials/README.md >}}
+
+{{< include ../tutorials/rna-seq-fundamentals/README.md >}}
+
+{{< include ../tutorials/deseq2/README.md >}}
+
+{{< include ../tutorials/visualization/README.md >}}
+
+{{< include ../tutorials/functional-analysis/README.md >}}
+
+{{< include ../tutorials/pasilla/README.md >}}

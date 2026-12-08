@@ -1,0 +1,42 @@
+---
+title: "RNA-seq differential expression analysis"
+subtitle: "DESeq2 · Functional enrichment · Scientific visualization"
+toc: false
+---
+
+::: {.course-kicker}
+Open educational resources
+:::
+
+This modular collection supports teaching and learning of gene-level RNA-seq data analysis in R. It connects differential expression statistics, functional enrichment and scientific visualization through reproducible examples and research-oriented discussion.
+
+::: {.course-grid}
+::: {.course-card}
+### [Tutorials](pages/tutorials.qmd)
+Follow analysis examples and explore methodological extensions.
+:::
+::: {.course-card}
+### [Datasets](pages/datasets.qmd)
+Understand the experimental designs behind the teaching data.
+:::
+::: {.course-card}
+### [Exercises](pages/exercises.qmd)
+Apply and critically evaluate analytical choices.
+:::
+::: {.course-card}
+### [Resources](pages/resources.qmd)
+Software setup, official documentation and selected reading.
+:::
+:::
+
+## Seminars
+
+[Sapienza University of Rome — PhD seminar, 2026](pages/sapienza-2026.qmd)
+
+## Polish-language course
+
+The original Pasilla tutorial and practical scripts remain available in the [GitHub repository](https://github.com/prodakt/DESeq2-tutorial). See the [Pasilla module](pages/tutorials.qmd#pasilla-original-polish-course) for direct access.
+
+::: {.callout-note}
+This collection is being developed. The new English modules are initial teaching drafts; example scripts should be validated before formal use.
+:::

@@ -1,0 +1,9 @@
+---
+title: Exercises
+---
+
+{{< include ../exercises/README.md >}}
+
+{{< include ../exercises/design-and-results.md >}}
+
+{{< include ../exercises/enrichment-and-figures.md >}}

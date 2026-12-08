@@ -1,0 +1,9 @@
+---
+title: Resources
+---
+
+{{< include ../resources/README.md >}}
+
+{{< include ../resources/software.md >}}
+
+{{< include ../resources/references.md >}}

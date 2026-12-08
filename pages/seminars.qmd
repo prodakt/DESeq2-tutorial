@@ -1,0 +1,7 @@
+---
+title: Seminars
+---
+
+[Sapienza 2026 — seminar programme and preparation](sapienza-2026.qmd)
+
+{{< include ../seminars/README.md >}}

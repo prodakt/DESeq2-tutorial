@@ -1,0 +1,15 @@
+---
+title: Differential expression analysis with DESeq2
+subtitle: PhD Seminar · Sapienza University of Rome · 2026
+---
+
+{{< include ../seminars/sapienza-2026/README.md >}}
+
+{{< include ../seminars/sapienza-2026/preparation.md >}}
+
+## Course resources on this website
+
+- [Tutorials](tutorials.qmd)
+- [Datasets](datasets.qmd)
+- [Software and reference materials](resources.qmd)
+- [Exercises and discussion](exercises.qmd)
