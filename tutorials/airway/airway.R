@@ -5,7 +5,12 @@
 # =============================================================================
 # Uruchamiaj sekcje kolejno w jednej sesji RStudio (Ctrl+Enter).
 # Nagłówki z ---- są widoczne w Document Outline / nawigacji sekcji RStudio.
-# Rozszerzenia 7.4, 10.8 i 11 można pominąć podczas zajęć.
+# CZĘŚĆ I: Practical Workshop — od zliczeń do wyników publikacyjnych.
+# CZĘŚĆ II: Scientific Exploration & Discussion — eksperymenty z parametrami.
+# MYŚL PRZEWODNIA: wpływ decyzji podejmowanych przez bioinformatyka
+# na końcowe wyniki i wnioski biologiczne.
+# Rozszerzenia 7.4, 10.8 i 11 można pominąć; część II odtworzy potrzebne obiekty.
+# Przed każdym eksperymentem sformułuj przewidywanie, potem porównaj wyniki.
 # Ustaw katalog roboczy na główny katalog repozytorium.
 # Internet jest potrzebny podczas instalacji oraz korzystania z g:Profiler.
 # Dokumentacja i szczegółowy opis: README.md w tym samym katalogu.
@@ -26,7 +31,8 @@ bioc_packages <- c("airway", "DESeq2", "SummarizedExperiment",
 
 # Pakiety CRAN
 cran_packages <- c("RColorBrewer", "pheatmap", "ggplot2", "dplyr",
-                   "ggrepel", "gprofiler2", "svglite")
+                   "ggrepel", "gprofiler2", "svglite",
+                   "ggVennDiagram", "ComplexUpset", "patchwork")
 
 for (pkg in bioc_packages) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
@@ -997,3 +1003,623 @@ write.csv(data.frame(package = pkgs,
 
 sessionInfo()
 list.files(out_dir)
+
+# =============================================================================
+# CZĘŚĆ II. Scientific Exploration & Discussion ----
+# =============================================================================
+# Q1: Czy pre-filtering zmienia końcowe wyniki?
+# Q2: Jaki wpływ ma model sparowany?
+# Q3: Nominalne p-value vs padj.
+# Q4: Alpha i independent filtering.
+# Q5: Próg FDR 0.05 vs 0.01.
+# Q6: Wielkość efektu, shrinkage i formalny test.
+# Q7: Wpływ list DEG na interpretację funkcjonalną.
+# Q8: Korekcja i próg istotności w g:Profiler.
+# Q9: Wpływ tła statystycznego.
+# Q10: Stabilność genów i terminów.
+# Czy te same dane prowadzą do tych samych wniosków biologicznych?
+# Nie zakładamy z góry małego przecięcia.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 15. Konfiguracja eksperymentów ----
+comparison_root <- file.path(out_dir, "scientific_exploration")
+dir.create(comparison_root, recursive = TRUE, showWarnings = FALSE)
+comparison_dir <- file.path(comparison_root, paste0("run_", format(Sys.time(), "%Y%m%d_%H%M%S")))
+# Osobny katalog dla każdego uruchomienia: nie mieszamy starych i nowych wyników.
+if (dir.exists(comparison_dir)) comparison_dir <- tempfile("run_", tmpdir = comparison_root)
+dir.create(comparison_dir, recursive = TRUE, showWarnings = FALSE)
+message("Comparison output: ", comparison_dir)
+comparison_alpha <- 0.05
+comparison_fdr <- 0.05
+comparison_lfc <- 1
+strict_alpha <- 0.01
+strict_fdr <- 0.01
+strict_lfc <- 2
+comparison_contrast <- c("dex", "trt", "untrt")
+run_enrichment_comparisons <- TRUE # FALSE: tylko porównania DEG
+run_ranked_comparisons <- TRUE     # FALSE: bez dodatkowych ordered queries
+comparison_sources <- c("GO:BP", "GO:MF", "GO:CC", "KEGG", "REAC")
+comparison_organism <- "hsapiens"
+gp_threshold <- 0.05
+
+# Wspólny motyw i zapis rycin (angielskie etykiety, formaty do publikacji)
+comparison_theme <- theme_bw(base_size = 11) +
+  theme(legend.position = "right", plot.title.position = "plot")
+comparison_save <- function(p, name, width = 8, height = 6) {
+  print(p)
+  for (ext in c("pdf", "svg", "png")) {
+    ggsave(file.path(comparison_dir, paste0(name, ".", ext)), plot = p,
+           device = if (ext == "svg") svglite::svglite else ext,
+           width = width, height = height, units = "in", dpi = 600,
+           bg = "white", limitsize = FALSE)
+  }
+  invisible(p)
+}
+comparison_csv <- function(x, name) {
+  write.csv(x, file.path(comparison_dir, paste0(name, ".csv")), row.names = FALSE)
+}
+
+# -----------------------------------------------------------------------------
+# 16.1. Modele statystyczne ----
+# Zachowujemy istniejący dopasowany model z części I.
+stopifnot(identical(all.vars(design(dds)), c("cell", "dex")))
+stopifnot(identical(rownames(dds), rownames(se)[rowSums(assay(se) >= 10) >= 4]))
+comparison_dds_filtered <- dds
+# Bez pre-filteringu: odbudowanie obiektu z pełnego se.
+comparison_dds_unfiltered <- DESeq(DESeqDataSet(se, design = ~ cell + dex))
+# Model uproszczony z tym samym pre-filteringiem.
+if (exists("dds_simple", inherits = FALSE) &&
+    identical(rownames(dds_simple), rownames(dds)) &&
+    identical(all.vars(design(dds_simple)), "dex")) {
+  comparison_dds_simple <- dds_simple
+} else {
+  comparison_dds_simple <- dds_input
+  design(comparison_dds_simple) <- ~ dex
+  comparison_dds_simple <- DESeq(comparison_dds_simple)
+}
+comparison_models <- list(Filtered = comparison_dds_filtered,
+                          Unfiltered = comparison_dds_unfiltered,
+                          Simple = comparison_dds_simple)
+
+# -----------------------------------------------------------------------------
+# 16.2. Tabele wynikowe i niezależne filtrowanie ----
+get_comparison_results <- function(model, a, independent = TRUE) {
+  results(model, contrast = comparison_contrast, alpha = a,
+          independentFiltering = independent, pAdjustMethod = "BH")
+}
+comparison_results <- list(
+  F_a05 = get_comparison_results(comparison_models$Filtered, comparison_alpha),
+  F_a01 = get_comparison_results(comparison_models$Filtered, strict_alpha),
+  U_a05 = get_comparison_results(comparison_models$Unfiltered, comparison_alpha),
+  U_a01 = get_comparison_results(comparison_models$Unfiltered, strict_alpha),
+  Simple = get_comparison_results(comparison_models$Simple, comparison_alpha),
+  No_IF = get_comparison_results(comparison_models$Filtered, comparison_alpha, FALSE)
+)
+# Zapis informacji o progach i liczbie dostępnych testów.
+filter_diagnostics <- do.call(rbind, lapply(names(comparison_results), function(nm) {
+  x <- comparison_results[[nm]]
+  ft <- metadata(x)$filterThreshold
+  data.frame(result = nm, input_genes = nrow(x),
+             available_pvalue = sum(!is.na(x$pvalue)),
+             available_padj = sum(!is.na(x$padj)),
+             filter_threshold = if (length(ft)) as.numeric(ft)[1] else NA_real_)
+}))
+print(filter_diagnostics)
+comparison_csv(filter_diagnostics, "DESeq2_filter_diagnostics")
+
+# -----------------------------------------------------------------------------
+# 17.1. Rejestr wariantów ----
+variant_spec <- data.frame(
+  variant = c("Reference", "No_pre_filter", "Simple_design", "Nominal_p",
+              "No_independent_filter", "Alpha_001", "FDR_001", "LFC_2", "Shrunken_LFC"),
+  result = c("F_a05", "U_a05", "Simple", "F_a05", "No_IF", "F_a01",
+             "F_a05", "F_a05", "F_a05"),
+  p_column = c("padj", "padj", "padj", "pvalue", "padj", "padj", "padj", "padj", "padj"),
+  cutoff = c(rep(comparison_fdr, 6), strict_fdr, comparison_fdr, comparison_fdr),
+  lfc_cutoff = c(rep(comparison_lfc, 7), strict_lfc, comparison_lfc),
+  shrunk = c(rep(FALSE, 8), TRUE), stringsAsFactors = FALSE
+)
+# Osiem kombinacji, cztery z nich są już w rejestrze powyżej.
+combination_grid <- expand.grid(pre_filter = c(TRUE, FALSE),
+                                alpha = c(comparison_alpha, strict_alpha),
+                                fdr = c(comparison_fdr, strict_fdr),
+                                KEEP.OUT.ATTRS = FALSE)
+combination_grid$result <- paste0(ifelse(combination_grid$pre_filter, "F", "U"),
+                                   ifelse(combination_grid$alpha == comparison_alpha, "_a05", "_a01"))
+combination_grid$variant <- c("Reference", "No_pre_filter", "Alpha_001",
+                               "U_a01_FDR05", "FDR_001", "U_a05_FDR01",
+                               "F_a01_FDR01", "U_a01_FDR01")
+extra <- combination_grid[!combination_grid$variant %in% variant_spec$variant, ]
+variant_spec <- rbind(variant_spec, data.frame(
+  variant = extra$variant, result = extra$result, p_column = "padj",
+  cutoff = extra$fdr, lfc_cutoff = comparison_lfc, shrunk = FALSE))
+variant_spec$pre_filter <- !startsWith(variant_spec$result, "U_")
+variant_spec$alpha <- ifelse(endsWith(variant_spec$result, "a01"), strict_alpha, comparison_alpha)
+variant_spec$independent_filter <- variant_spec$result != "No_IF"
+variant_spec$model <- ifelse(variant_spec$result == "Simple", "~ dex", "~ cell + dex")
+stopifnot(!anyDuplicated(variant_spec$variant))
+print(combination_grid)
+comparison_csv(combination_grid, "factorial_design")
+comparison_csv(variant_spec, "DEG_variant_specification")
+
+# -----------------------------------------------------------------------------
+# 17.2. Wspólna funkcja selekcji i zachowanie wszystkich wyników ----
+comparison_shrunk <- if (exists("res_shrunk", inherits = FALSE)) res_shrunk else
+  lfcShrink(comparison_dds_filtered, coef = "dex_trt_vs_untrt", type = "apeglm")
+select_variant <- function(spec) {
+  x <- comparison_results[[spec$result]]
+  tab <- as.data.frame(x)
+  tab$gene_id <- rownames(x)
+  tab$effect <- tab$log2FoldChange
+  if (spec$shrunk) {
+    tab$effect <- comparison_shrunk$log2FoldChange[match(tab$gene_id, rownames(comparison_shrunk))]
+  }
+  tab$selection_p <- tab[[spec$p_column]]
+  tab$eligible <- is.finite(tab$selection_p) & is.finite(tab$effect)
+  tab$selected <- tab$eligible & tab$selection_p < spec$cutoff &
+    abs(tab$effect) > spec$lfc_cutoff
+  tab$direction <- ifelse(tab$selected, ifelse(tab$effect > 0, "Up", "Down"), "Not selected")
+  tab
+}
+variant_tables <- setNames(lapply(seq_len(nrow(variant_spec)), function(i)
+  select_variant(variant_spec[i, ])), variant_spec$variant)
+deg_sets <- lapply(variant_tables, function(x) x$gene_id[x$selected])
+# Kontrola: jeśli parametry części I są takie same, listy muszą się zgadzać.
+if (padj_threshold == comparison_fdr && log2FC_threshold == comparison_lfc) {
+  stopifnot(setequal(deg_sets$Reference, DEG$gene_id))
+}
+# Przy zmianie wyłącznie cutoff listy muszą być zagnieżdżone.
+stopifnot(all(deg_sets$FDR_001 %in% deg_sets$Reference))
+stopifnot(all(deg_sets$LFC_2 %in% deg_sets$Reference))
+print(lengths(deg_sets))
+# Rozszerzenie Q6: formalny test minimalnej wielkości efektu.
+comparison_formal <- results(comparison_models$Filtered, contrast = comparison_contrast,
+                             alpha = comparison_alpha, lfcThreshold = comparison_lfc,
+                             altHypothesis = "greaterAbs")
+formal_ids <- rownames(comparison_formal)[which(comparison_formal$padj < comparison_fdr)]
+saveRDS(list(results = comparison_results, variants = variant_tables, formal = comparison_formal),
+        file.path(comparison_dir, "DESeq2_comparative_results.rds"))
+
+# -----------------------------------------------------------------------------
+# 18.1. Funkcje porównań zbiorów ----
+jaccard <- function(a, b) {
+  u <- union(a, b)
+  if (!length(u)) return(NA_real_) # dwa puste zbiory: brak informacji
+  length(intersect(a, b)) / length(u)
+}
+set_membership <- function(sets, id_name = "gene_id") {
+  ids <- sort(unique(unlist(sets, use.names = FALSE)))
+  d <- data.frame(id = as.character(ids), stringsAsFactors = FALSE)
+  names(d)[1] <- id_name
+  for (nm in names(sets)) d[[nm]] <- ids %in% sets[[nm]]
+  d
+}
+set_similarity <- function(sets) {
+  out <- expand.grid(A = names(sets), B = names(sets), stringsAsFactors = FALSE)
+  out$Jaccard <- mapply(function(a, b) jaccard(sets[[a]], sets[[b]]), out$A, out$B)
+  out$shared <- mapply(function(a, b) length(intersect(sets[[a]], sets[[b]])), out$A, out$B)
+  out
+}
+plot_similarity <- function(sets, title, filename) {
+  x <- set_similarity(sets)
+  x$A <- factor(x$A, levels = names(sets))
+  x$B <- factor(x$B, levels = rev(names(sets)))
+  p <- ggplot(x, aes(A, B, fill = Jaccard)) + geom_tile(color = "white") +
+    geom_text(aes(label = ifelse(is.na(Jaccard), "NA", sprintf("%.2f", Jaccard))), size = 2.7) +
+    scale_fill_gradient(low = "white", high = "#6699CC", limits = c(0, 1), na.value = "grey75") +
+    labs(title = title, x = NULL, y = NULL) + comparison_theme +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1)) + coord_equal()
+  comparison_save(p, filename, max(7, length(sets) * 0.7), max(6, length(sets) * 0.55))
+  comparison_csv(x, filename)
+}
+# Funkcja Venna; w razie problemu z pustymi zbiorami raportuje rozłączne regiony.
+plot_venn_comparison <- function(sets, title, filename) {
+  m <- set_membership(sets, "id")
+  pattern <- if (nrow(m)) apply(m[-1], 1, function(x) paste(names(sets)[as.logical(x)], collapse = " + ")) else character(0)
+  regions <- as.data.frame(table(region = pattern), stringsAsFactors = FALSE)
+  comparison_csv(regions, paste0(filename, "_regions"))
+  if (length(sets) < 2) return(invisible(NULL))
+  p <- if (nrow(m)) tryCatch(
+    ggVennDiagram::ggVennDiagram(sets, label = "count", label_alpha = 0) +
+      scale_fill_gradient(low = "white", high = "#6699CC") +
+      labs(title = title, subtitle = paste("Shared by all:", length(Reduce(intersect, sets)))) +
+      theme(plot.title.position = "plot"),
+    error = function(e) NULL) else NULL
+  if (is.null(p)) {
+    if (!nrow(regions)) regions <- data.frame(region = "All sets empty", Freq = 0)
+    p <- ggplot(regions, aes(Freq, region)) + geom_col(fill = "#6699CC") +
+      labs(title = title, subtitle = "Exact intersection counts", x = "Count", y = NULL) + comparison_theme
+  }
+  comparison_save(p, filename)
+}
+plot_upset_comparison <- function(sets, title, filename) {
+  m <- set_membership(sets, "id")
+  core_n <- length(Reduce(intersect, sets))
+  patterns <- if (nrow(m)) apply(m[-1], 1, function(x) paste(names(sets)[as.logical(x)], collapse = " + ")) else character(0)
+  comparison_csv(as.data.frame(table(intersection = patterns)), paste0(filename, "_exact_intersections"))
+  if (!nrow(m)) { message(title, ": all sets empty"); return(invisible(NULL)) }
+  p <- ComplexUpset::upset(m, intersect = names(sets), n_intersections = 30,
+                           width_ratio = 0.2, name = "Set") +
+    patchwork::plot_annotation(title = title,
+      subtitle = paste("Exact intersections; shared by every set:", core_n))
+  comparison_save(p, filename, 13, max(6, length(sets) * 0.45 + 3))
+}
+
+# -----------------------------------------------------------------------------
+# 18.2. Venny parami i zbiorcze ----
+# Każdy wariant pojedynczej zmiany porównujemy z referencją.
+pair_variants <- c("No_pre_filter", "Simple_design", "Nominal_p", "No_independent_filter",
+                   "Alpha_001", "FDR_001", "LFC_2", "Shrunken_LFC")
+for (nm in pair_variants) {
+  plot_venn_comparison(deg_sets[c("Reference", nm)], paste("DEG: Reference vs", nm),
+                       paste0("DEG_venn_", nm))
+}
+plot_venn_comparison(list(Reference = deg_sets$Reference, Formal_test = formal_ids),
+                     "DEG: post hoc cutoff vs formal effect test", "DEG_venn_formal_test")
+# Cztery warianty: trzy konkretne decyzje plus referencja.
+plot_venn_comparison(deg_sets[c("Reference", "No_pre_filter", "Alpha_001", "FDR_001")],
+                     "DEG: selected analytical decisions", "DEG_venn_four")
+factorial_sets <- deg_sets[combination_grid$variant]
+plot_upset_comparison(factorial_sets, "DEG: all eight factorial combinations", "DEG_upset_factorial")
+plot_upset_comparison(deg_sets, "DEG: all analytical variants", "DEG_upset_all")
+plot_similarity(deg_sets, "DEG list similarity (Jaccard)", "DEG_Jaccard")
+
+# -----------------------------------------------------------------------------
+# 18.3. Geny wspólne, wrażliwe na parametry i tabela podsumowująca ----
+deg_membership <- set_membership(deg_sets)
+deg_membership$n_variants <- rowSums(deg_membership[names(deg_sets)])
+deg_membership$n_factorial <- rowSums(deg_membership[names(factorial_sets)])
+deg_membership$core_all <- deg_membership$n_variants == length(deg_sets)
+deg_membership$core_factorial <- deg_membership$n_factorial == length(factorial_sets)
+deg_membership$symbol <- res_tab$symbol[match(deg_membership$gene_id, res_tab$gene_id)]
+# Rozróżnienie: brak testu, brak selekcji i zmiana kierunku efektu.
+deg_direction <- data.frame(gene_id = deg_membership$gene_id)
+for (nm in names(variant_tables)) {
+  x <- variant_tables[[nm]]
+  i <- match(deg_direction$gene_id, x$gene_id)
+  deg_direction[[nm]] <- ifelse(is.na(i) | !x$eligible[i], "Not eligible", x$direction[i])
+}
+comparison_csv(deg_direction, "DEG_direction_by_variant")
+# Brak symbolu dla genu poza modelem referencyjnym nie jest brakiem genu.
+comparison_csv(deg_membership, "DEG_membership")
+comparison_csv(deg_membership[deg_membership$core_all, ], "DEG_core_all")
+comparison_csv(deg_membership[deg_membership$core_factorial, ], "DEG_core_factorial")
+comparison_csv(deg_membership[!deg_membership$core_all, ], "DEG_parameter_sensitive")
+core_summary <- data.frame(family = c("All variants", "Factorial combinations"),
+  n_variants = c(length(deg_sets), length(factorial_sets)),
+  union = c(length(Reduce(union, deg_sets)), length(Reduce(union, factorial_sets))),
+  intersection = c(length(Reduce(intersect, deg_sets)), length(Reduce(intersect, factorial_sets))))
+core_summary$core_fraction <- with(core_summary, ifelse(union > 0, intersection / union, NA_real_))
+print(core_summary)
+comparison_csv(core_summary, "DEG_core_summary")
+stability_plot <- ggplot(deg_membership, aes(factor(n_variants))) + geom_bar(fill = "#3979B9") +
+  labs(title = "Stability of DEG selection", x = "Number of variants selecting a gene", y = "Genes") + comparison_theme
+comparison_save(stability_plot, "DEG_stability")
+variant_summary <- do.call(rbind, lapply(names(variant_tables), function(nm) {
+  x <- variant_tables[[nm]]; ids <- deg_sets[[nm]]
+  data.frame(variant = nm, input_genes = nrow(x), available_pvalue = sum(!is.na(x$pvalue)),
+    available_padj = sum(!is.na(x$padj)), eligible_genes = sum(x$eligible), DEG = length(ids),
+    Up = sum(x$direction == "Up"), Down = sum(x$direction == "Down"),
+    shared_reference = length(intersect(ids, deg_sets$Reference)),
+    Jaccard = jaccard(ids, deg_sets$Reference))
+}))
+print(variant_summary)
+comparison_csv(variant_summary, "DEG_variant_summary")
+
+# -----------------------------------------------------------------------------
+# 19.1. Listy wejściowe i kontrola tła ----
+to_ensembl <- function(x) sort(unique(sub("\\.[0-9]+$", "", x[!is.na(x) & nzchar(x)])))
+gp_queries <- lapply(deg_sets, to_ensembl)
+gp_backgrounds <- lapply(variant_tables, function(x) to_ensembl(x$gene_id[x$eligible]))
+gp_common_background <- Reduce(union, gp_backgrounds)
+stopifnot(all(vapply(names(gp_queries), function(nm) {
+  all(gp_queries[[nm]] %in% gp_backgrounds[[nm]])
+}, logical(1))))
+writeLines(gp_common_background, file.path(comparison_dir, "common_background.txt"))
+for (nm in names(gp_queries)) {
+  writeLines(gp_queries[[nm]], file.path(comparison_dir, paste0("query_", nm, ".txt")))
+}
+
+# -----------------------------------------------------------------------------
+# 19.2. Funkcja g:Profiler i zachowanie statusu zapytań ----
+# Warianty porównawcze nie nadpisują obiektu gost_res z części I.
+gp_cache <- new.env(parent = emptyenv())
+gp_cache$args <- list()
+gp_cache$values <- list()
+gp_run <- function(query, background = NULL, correction = "g_SCS", ordered = FALSE) {
+  if (!run_enrichment_comparisons) return(list(status = "disabled", result = NULL))
+  if (!length(query)) return(list(status = "empty_query", result = NULL))
+  if (!is.null(background)) stopifnot(all(query %in% background))
+  args <- list(query = query, organism = comparison_organism, ordered_query = ordered,
+               multi_query = FALSE, significant = FALSE, user_threshold = gp_threshold,
+               correction_method = correction, sources = comparison_sources,
+               domain_scope = if (is.null(background)) "annotated" else "custom_annotated")
+  if (!is.null(background)) args$custom_bg <- sort(unique(background))
+  # Identyczne skuteczne zapytanie z tego uruchomienia wykorzystujemy ponownie.
+  hits <- which(vapply(gp_cache$args, identical, logical(1), y = args))
+  if (length(hits)) return(gp_cache$values[[hits[1]]])
+  obj <- tryCatch(do.call(gprofiler2::gost, args), error = function(e) e)
+  if (inherits(obj, "error")) {
+    message("g:Profiler: ", conditionMessage(obj))
+    return(list(status = "error", result = NULL, detail = conditionMessage(obj)))
+  }
+  if (is.null(obj) || is.null(obj$result)) return(list(status = "no_response", result = obj))
+  ans <- list(status = "ok", result = obj)
+  gp_cache$args <- c(gp_cache$args, list(args))
+  gp_cache$values <- c(gp_cache$values, list(ans))
+  ans
+}
+gp_version <- function(x) {
+  v <- x$result$meta$version
+  if (length(v)) paste(unlist(v), collapse = ";") else NA_character_
+}
+gp_status <- function(runs) {
+  data.frame(variant = names(runs), status = vapply(runs, function(x) x$status, character(1)),
+             database_version = vapply(runs, gp_version, character(1)),
+             detail = vapply(runs, function(x) if (is.null(x$detail)) "" else x$detail, character(1)))
+}
+# Tylko porównywalne odpowiedzi; przy zmianie wersji bazy odrzucamy późniejsze wersje.
+gp_usable <- function(runs) {
+  s <- gp_status(runs)
+  ok <- s$status == "ok"
+  versions <- unique(s$database_version[ok & !is.na(s$database_version)])
+  if (length(versions) > 1) {
+    warning("Multiple g:Profiler database versions: comparing only the first known version; rerun for consistency.")
+    ok <- ok & !is.na(s$database_version) & s$database_version == versions[1]
+  }
+  if (any(ok & is.na(s$database_version))) warning("Some database versions could not be verified.")
+  s$variant[ok]
+}
+gp_terms <- function(run, threshold = gp_threshold) {
+  if (run$status != "ok") return(NULL)
+  t <- run$result$result
+  if (!nrow(t)) return(character(0))
+  unique(paste(t$source, t$term_id, sep = "::")[which(t$p_value < threshold)])
+}
+gp_table <- function(runs) {
+  tabs <- lapply(names(runs), function(nm) {
+    if (runs[[nm]]$status != "ok") return(NULL)
+    t <- runs[[nm]]$result$result
+    t$analysis_variant <- rep(nm, nrow(t))
+    t$term_key <- if (nrow(t)) paste(t$source, t$term_id, sep = "::") else character(0)
+    t
+  })
+  dplyr::bind_rows(tabs)
+}
+
+# -----------------------------------------------------------------------------
+# 19.3. Analiza wszystkich wariantów DEG, wspólne i własne tło ----
+gp_list_runs <- setNames(lapply(names(gp_queries), function(nm) {
+  message("Shared background: ", nm)
+  gp_run(gp_queries[[nm]], gp_common_background)
+}), names(gp_queries))
+# Dodatkowy eksperyment: tło dopasowane do każdego wariantu.
+# Jeżeli lista i tło są identyczne, nie wysyłamy ponownie tego samego zapytania.
+gp_own_runs <- setNames(lapply(names(gp_queries), function(nm) {
+  if (setequal(gp_backgrounds[[nm]], gp_common_background)) return(gp_list_runs[[nm]])
+  message("Variant-specific background: ", nm)
+  gp_run(gp_queries[[nm]], gp_backgrounds[[nm]])
+}), names(gp_queries))
+comparison_csv(gp_status(gp_list_runs), "GP_list_status")
+comparison_csv(gp_status(gp_own_runs), "GP_own_background_status")
+saveRDS(list(shared = gp_list_runs, own = gp_own_runs, queries = gp_queries,
+             common_background = gp_common_background, backgrounds = gp_backgrounds),
+        file.path(comparison_dir, "GP_DEG_variants.rds"))
+
+# -----------------------------------------------------------------------------
+# 20.1. GP1–GP5: korekcja, istotność i tło ----
+gp_reference_query <- gp_queries$Reference
+gp_reference_bg <- gp_backgrounds$Reference
+gp_parameter_runs <- list(
+  gSCS = gp_own_runs$Reference,
+  FDR = gp_run(gp_reference_query, gp_reference_bg, correction = "fdr"),
+  Bonferroni = gp_run(gp_reference_query, gp_reference_bg, correction = "bonferroni"),
+  Default_background = gp_run(gp_reference_query, background = NULL)
+)
+# Próg 0.01 zastosujemy do tej samej tabeli gSCS z GP1–GP3.
+# GP6: listy kierunkowe i to samo tło.
+ref_tab <- variant_tables$Reference
+gp_direction_runs <- list(
+  All_DEG = gp_parameter_runs$gSCS,
+  Up = gp_run(to_ensembl(ref_tab$gene_id[ref_tab$direction == "Up"]), gp_reference_bg),
+  Down = gp_run(to_ensembl(ref_tab$gene_id[ref_tab$direction == "Down"]), gp_reference_bg)
+)
+
+# -----------------------------------------------------------------------------
+# 20.2. GP7: uporządkowana lista według statystyki Walda ----
+rank_reference <- ref_tab[ref_tab$eligible & is.finite(ref_tab$stat), ]
+# Nie sortujemy alfabetycznie: kolejność zapytania ma znaczenie.
+ranked_ids <- function(decreasing) {
+  ids <- rank_reference$gene_id[order(rank_reference$stat, decreasing = decreasing)]
+  unique(sub("\\.[0-9]+$", "", ids))
+}
+gp_rank_runs <- list(ORA = gp_parameter_runs$gSCS)
+if (run_ranked_comparisons) {
+  gp_rank_runs$Positive_rank <- gp_run(ranked_ids(TRUE), gp_reference_bg, ordered = TRUE)
+  gp_rank_runs$Negative_rank <- gp_run(ranked_ids(FALSE), gp_reference_bg, ordered = TRUE)
+}
+comparison_csv(gp_status(gp_parameter_runs), "GP_parameters_status")
+comparison_csv(gp_status(gp_direction_runs), "GP_direction_status")
+comparison_csv(gp_status(gp_rank_runs), "GP_rank_status")
+saveRDS(list(parameters = gp_parameter_runs, direction = gp_direction_runs, ranked = gp_rank_runs),
+        file.path(comparison_dir, "GP_parameter_results.rds"))
+
+# -----------------------------------------------------------------------------
+# 21.1. Zbiory terminów i eksport pełnych tabel ----
+gp_sets <- function(runs) {
+  good <- gp_usable(runs)
+  lapply(runs[good], gp_terms)
+}
+# CSV z listami zamienionymi na tekst, RDS zachowuje pełne obiekty.
+export_gp_table <- function(runs, filename) {
+  t <- gp_table(runs)
+  if (!ncol(t)) return(invisible(NULL))
+  for (nm in names(t)) if (is.list(t[[nm]])) {
+    t[[nm]] <- vapply(t[[nm]], function(x) paste(unlist(x), collapse = ";"), character(1))
+  }
+  comparison_csv(t, filename)
+}
+export_gp_table(gp_list_runs, "GP_all_terms_shared_background")
+export_gp_table(gp_own_runs, "GP_all_terms_own_background")
+export_gp_table(gp_parameter_runs, "GP_all_terms_parameters")
+export_gp_table(gp_direction_runs, "GP_all_terms_direction")
+export_gp_table(gp_rank_runs, "GP_all_terms_ranked")
+gp_list_sets <- gp_sets(gp_list_runs)
+gp_parameter_sets <- gp_sets(gp_parameter_runs)
+gp_direction_sets <- gp_sets(gp_direction_runs)
+gp_rank_sets <- gp_sets(gp_rank_runs)
+
+# -----------------------------------------------------------------------------
+# 21.2. Venny – wpływ listy DEG i wyborów w g:Profiler ----
+# Pomijamy niedostępne porównania, ale ich status jest w plikach CSV.
+gp_venn_if_available <- function(sets, names_to_use, title, filename) {
+  if (all(names_to_use %in% names(sets))) {
+    plot_venn_comparison(sets[names_to_use], title, filename)
+  } else message("Unavailable comparison: ", filename)
+}
+for (nm in pair_variants) {
+  gp_venn_if_available(gp_list_sets, c("Reference", nm), paste("Functional terms: Reference vs", nm),
+                       paste0("GP_venn_list_", nm))
+}
+gp_venn_if_available(gp_list_sets, c("Reference", "No_pre_filter", "Alpha_001", "FDR_001"),
+                     "Functional terms: selected analytical decisions", "GP_venn_list_four")
+gp_venn_if_available(gp_parameter_sets, c("gSCS", "FDR"), "g:SCS vs FDR", "GP_venn_gSCS_FDR")
+gp_venn_if_available(gp_parameter_sets, c("FDR", "Bonferroni"), "FDR vs Bonferroni", "GP_venn_FDR_Bonferroni")
+gp_venn_if_available(gp_parameter_sets, c("gSCS", "FDR", "Bonferroni"),
+                     "Functional terms: correction methods", "GP_venn_corrections")
+gp_venn_if_available(gp_parameter_sets, c("gSCS", "Default_background"),
+                     "Functional terms: custom vs default background", "GP_venn_background")
+if ("gSCS" %in% names(gp_parameter_sets)) {
+  gp_cutoff_sets <- list(gSCS_05 = gp_terms(gp_parameter_runs$gSCS, 0.05),
+                         gSCS_01 = gp_terms(gp_parameter_runs$gSCS, 0.01))
+  stopifnot(all(gp_cutoff_sets$gSCS_01 %in% gp_cutoff_sets$gSCS_05))
+  plot_venn_comparison(gp_cutoff_sets, "g:SCS threshold: 0.05 vs 0.01", "GP_venn_cutoff")
+}
+gp_venn_if_available(gp_direction_sets, c("All_DEG", "Up", "Down"),
+                     "Functional terms: all DEG vs up vs down", "GP_venn_direction")
+if (run_ranked_comparisons) gp_venn_if_available(gp_rank_sets,
+  c("ORA", "Positive_rank", "Negative_rank"), "ORA vs ordered queries", "GP_venn_ranked")
+# Wpływ tła dla poszczególnych wariantów, przy niezmienionej liście.
+for (nm in names(gp_queries)) {
+  if (setequal(gp_backgrounds[[nm]], gp_common_background)) next
+  rr <- list(Shared_background = gp_list_runs[[nm]], Own_background = gp_own_runs[[nm]])
+  ss <- gp_sets(rr)
+  gp_venn_if_available(ss, names(rr), paste("Background choice:", nm), paste0("GP_venn_own_bg_", nm))
+}
+
+# -----------------------------------------------------------------------------
+# 21.3. Zbiorcze przecięcia i macierz podobieństwa terminów ----
+if (length(gp_list_sets) >= 2) {
+  plot_upset_comparison(gp_list_sets, "Functional terms: available DEG variants", "GP_upset_all")
+  plot_similarity(gp_list_sets, "Functional term similarity (Jaccard)", "GP_Jaccard")
+  gp_membership <- set_membership(gp_list_sets, "term_key")
+  gp_membership$n_variants <- rowSums(gp_membership[names(gp_list_sets)])
+  gp_membership$core_available <- gp_membership$n_variants == length(gp_list_sets)
+  comparison_csv(gp_membership, "GP_term_membership")
+  comparison_csv(gp_membership[gp_membership$core_available, ], "GP_core_available_terms")
+  gp_core_summary <- data.frame(available = length(gp_list_sets), expected = length(gp_list_runs),
+    complete = length(gp_list_sets) == length(gp_list_runs),
+    union = length(Reduce(union, gp_list_sets)), intersection = length(Reduce(intersect, gp_list_sets)))
+  print(gp_core_summary)
+  comparison_csv(gp_core_summary, "GP_core_summary")
+}
+if (length(gp_parameter_sets) >= 2) {
+  plot_similarity(gp_parameter_sets, "Functional terms: g:Profiler parameters", "GP_parameter_Jaccard")
+}
+
+# -----------------------------------------------------------------------------
+# 21.4. Heatmapa stabilności i istotności terminów ----
+plot_gp_heatmap <- function(runs, filename, title, n_terms = 30) {
+  good <- gp_usable(runs)
+  if (length(good) < 2) return(invisible(NULL))
+  t <- gp_table(runs[good])
+  if (!nrow(t)) return(invisible(NULL))
+  sig <- t[is.finite(t$p_value) & t$p_value < gp_threshold, ]
+  if (!nrow(sig)) return(invisible(NULL))
+  top <- sig %>% group_by(term_key) %>%
+    summarise(n = n_distinct(analysis_variant), best = min(p_value),
+              term_name = first(term_name), .groups = "drop") %>%
+    arrange(desc(n), best, term_key) %>% head(n_terms)
+  # Jedno pole na parę termin × wariant.
+  cells <- expand.grid(term_key = top$term_key, analysis_variant = good, stringsAsFactors = FALSE)
+  observed <- t %>% group_by(term_key, analysis_variant) %>%
+    summarise(p_value = if (all(is.na(p_value))) NA_real_ else min(p_value, na.rm = TRUE), .groups = "drop")
+  cells <- left_join(cells, observed, by = c("term_key", "analysis_variant"))
+  cells$score <- ifelse(is.na(cells$p_value), NA_real_,
+    ifelse(cells$p_value < gp_threshold, -log10(pmax(cells$p_value, .Machine$double.xmin)), 0))
+  cells$analysis_variant <- factor(cells$analysis_variant, levels = good)
+  labels <- setNames(paste0(top$term_name, " (", sub("^.*::", "", top$term_key), ")"), top$term_key)
+  cells$term_key <- factor(cells$term_key, levels = rev(top$term_key))
+  p <- ggplot(cells, aes(analysis_variant, term_key, fill = score)) + geom_tile(color = "white") +
+    scale_fill_gradient(low = "#F7FBFF", high = "#08519C", na.value = "grey75") +
+    scale_y_discrete(labels = function(x) vapply(labels[x], function(s)
+      paste(strwrap(s, width = 48), collapse = "\n"), character(1))) +
+    labs(title = title, subtitle = "Grey: not reported; light: reported but not significant",
+         x = NULL, y = NULL, fill = "-Log10 adjusted p\n(significant only)") + comparison_theme +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), axis.text.y = element_text(size = 8))
+  comparison_save(p, filename, max(9, length(good) * 0.65 + 4), max(6, nrow(top) * 0.45 + 2))
+  comparison_csv(cells, filename)
+}
+plot_gp_heatmap(gp_list_runs, "GP_stability_heatmap", "Stability of functional enrichment")
+plot_gp_heatmap(gp_parameter_runs, "GP_parameter_heatmap", "Influence of g:Profiler parameters")
+
+# -----------------------------------------------------------------------------
+# 22.1. Tabela końcowa DEG + g:Profiler ----
+variant_summary$GP_status <- vapply(gp_list_runs[variant_summary$variant], function(x) x$status, character(1))
+variant_summary$GP_comparable <- variant_summary$variant %in% names(gp_list_sets)
+variant_summary$GO_terms <- vapply(variant_summary$variant, function(nm) {
+  if (!nm %in% names(gp_list_sets)) return(NA_integer_)
+  sum(grepl("^GO:", gp_list_sets[[nm]]))
+}, integer(1))
+variant_summary$all_functional_terms <- vapply(variant_summary$variant, function(nm) {
+  if (!nm %in% names(gp_list_sets)) return(NA_integer_)
+  length(gp_list_sets[[nm]])
+}, integer(1))
+variant_summary$functional_Jaccard <- vapply(variant_summary$variant, function(nm) {
+  if (!all(c("Reference", nm) %in% names(gp_list_sets))) return(NA_real_)
+  jaccard(gp_list_sets$Reference, gp_list_sets[[nm]])
+}, numeric(1))
+print(variant_summary)
+comparison_csv(variant_summary, "FINAL_DEG_and_functional_summary")
+parameter_summary <- gp_status(gp_parameter_runs)
+parameter_summary$significant_terms <- vapply(parameter_summary$variant, function(nm) {
+  if (!nm %in% names(gp_parameter_sets)) return(NA_integer_)
+  length(gp_parameter_sets[[nm]])
+}, integer(1))
+parameter_summary$Jaccard_vs_gSCS <- vapply(parameter_summary$variant, function(nm) {
+  if (!all(c("gSCS", nm) %in% names(gp_parameter_sets))) return(NA_real_)
+  jaccard(gp_parameter_sets$gSCS, gp_parameter_sets[[nm]])
+}, numeric(1))
+print(parameter_summary)
+comparison_csv(parameter_summary, "GP_parameter_summary")
+# Porównanie podobieństwa genów i terminów funkcjonalnych.
+if (any(is.finite(variant_summary$functional_Jaccard))) {
+  p <- ggplot(variant_summary, aes(Jaccard, functional_Jaccard, label = variant)) +
+    geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+    geom_point(color = "#3979B9", size = 3, na.rm = TRUE) +
+    ggrepel::geom_text_repel(seed = 42, size = 3, max.overlaps = Inf, na.rm = TRUE) +
+    coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
+    labs(title = "Gene list vs functional result stability", x = "DEG Jaccard", y = "Functional term Jaccard") +
+    comparison_theme
+  comparison_save(p, "FINAL_gene_vs_functional_similarity")
+}
+# Parametry, listy i środowisko do ponownego odtworzenia porównań.
+saveRDS(list(spec = variant_spec, factorial = combination_grid,
+             deg_sets = deg_sets, functional_sets = gp_list_sets,
+             gp_parameters = gp_parameter_sets, common_bg = gp_common_background,
+             organism = comparison_organism, sources = comparison_sources,
+             enrichment_threshold = gp_threshold, run_enrichment = run_enrichment_comparisons,
+             run_ranked = run_ranked_comparisons, date = Sys.Date()),
+        file.path(comparison_dir, "comparison_parameters_and_sets.rds"))
+capture.output(sessionInfo(), file = file.path(comparison_dir, "sessionInfo.txt"))
+print(list.files(comparison_dir))
+
+# 22.2. Dyskusja naukowa ----
+# Q1–Q2: Która decyzja zmienia listę DEG bardziej: pre-filtering czy model?
+# Q3–Q5: Które relacje zbiorów wynikają z definicji, a które z danych?
+# Q6: Czy duży LFC oznacza wiarygodny efekt?
+# Q7: Czy stabilność funkcjonalna jest większa niż stabilność list DEG?
+# Q8–Q9: Czy więcej istotnych terminów oznacza lepszą analizę?
+# Q10: Co wymaga niezależnej walidacji?
+# Zadanie końcowe: wskaż wniosek stabilny, wrażliwy na decyzje oraz nierozstrzygalny.

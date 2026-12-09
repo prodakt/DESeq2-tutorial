@@ -16,7 +16,7 @@ RNA-seq / Bioinformatics / Doctoral training
 ::: {.seminar-fact}
 **2 × 2 h**
 
-Practical & discussion
+Workshop + scientific exploration
 :::
 ::: {.seminar-fact}
 **Italian**
@@ -24,13 +24,13 @@ Practical & discussion
 Teaching language
 :::
 ::: {.seminar-fact}
-**English**
+**English / Polish**
 
-Materials & R code
+References / working tutorial
 :::
 :::
 
-[Preparation checklist](#before-the-seminar){.seminar-button}
+[Research theme](#research-theme){.seminar-button} [Scientific questions](#scientific-questions){.seminar-button} [Preparation checklist](#before-the-seminar){.seminar-button}
 :::
 
 ## Seminar programme

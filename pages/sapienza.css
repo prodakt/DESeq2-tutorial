@@ -10,3 +10,17 @@ a.seminar-button:hover { background: #173c49; color: white; }
 .seminar-session h3, .seminar-checklist h3 { margin-top: 0; }
 .seminar-prep { margin-top: 2rem; }
 .seminar-checklist { background: #f0f6f7; color: #173c49; border-radius: 8px; padding: 1rem 1.3rem; margin: 1rem 0; }
+
+/* Research theme and two complementary sessions. */
+.research-theme { background: #edf5f5; color: #173c49; border: 1px solid #d5e5e6; border-left: 5px solid #1c5865; border-radius: 12px; padding: 1.4rem 1.6rem; margin: 1.5rem 0 2rem; }
+.research-theme h2 { margin-top: 0; border-bottom: none; }
+.research-theme p:first-of-type strong { font-size: 1.35rem; line-height: 1.4; display: block; }
+.seminar-session-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; margin: 1rem 0 2rem; }
+.seminar-session-grid .seminar-session { margin: 0; overflow-wrap: anywhere; }
+.session-exploration { border-left-color: #93612d; }
+.scientific-questions { overflow-x: auto; margin: 1rem 0; }
+.scientific-questions table { width: 100%; font-size: .94rem; }
+.scientific-questions th:first-child, .scientific-questions td:first-child { white-space: nowrap; font-weight: 600; }
+.discussion-task { border: 1px solid #dce5e8; border-left: 4px solid #93612d; border-radius: 8px; padding: 1rem 1.25rem; margin: 1.2rem 0; }
+a.seminar-button { margin: .25rem .25rem .25rem 0; }
+@media (max-width: 760px) { .seminar-session-grid { grid-template-columns: 1fr; } }

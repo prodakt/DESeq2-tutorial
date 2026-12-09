@@ -1,5 +1,7 @@
 # Run before the seminar. Does not perform differential expression or call g:Profiler.
-required <- c("DESeq2", "airway", "ggplot2", "pheatmap", "gprofiler2")
+required <- c("BiocManager", "airway", "DESeq2", "SummarizedExperiment", "apeglm",
+              "AnnotationDbi", "org.Hs.eg.db", "RColorBrewer", "pheatmap", "ggplot2",
+              "dplyr", "ggrepel", "gprofiler2", "svglite", "ggVennDiagram", "ComplexUpset", "patchwork")
 ok <- vapply(required, function(p) {
   tryCatch({ loadNamespace(p); TRUE }, error = function(e) {
     message(p, ": ", conditionMessage(e)); FALSE
