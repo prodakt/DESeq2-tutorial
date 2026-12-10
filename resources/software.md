@@ -8,7 +8,7 @@ Install a current mutually compatible R and Bioconductor release. Install R firs
 - [RStudio Desktop](https://posit.co/download/rstudio-desktop/)
 - [Bioconductor installation and compatibility](https://bioconductor.org/install/)
 
-Both sessions use `airway`, `DESeq2`, `SummarizedExperiment`, `apeglm`, `AnnotationDbi`, `org.Hs.eg.db`, `RColorBrewer`, `pheatmap`, `ggplot2`, `dplyr`, `ggrepel`, `gprofiler2` and `svglite`. The comparative module additionally uses `ggVennDiagram`, `ComplexUpset` and `patchwork`. The installation script installs missing packages and their dependencies. `gprofiler2` requires internet access when querying the service; the web interface is an alternative for manual enrichment analysis.
+Both sessions use `airway`, `DESeq2`, `SummarizedExperiment`, `apeglm`, `AnnotationDbi`, `org.Hs.eg.db`, `RColorBrewer`, `pheatmap`, `ggplot2`, `dplyr`, `ggrepel`, `gprofiler2` and `svglite`. The comparative module additionally uses `ggVennDiagram` and base R graphics for UpSet plots. ComplexUpset and patchwork are no longer required. The installation script installs missing packages and their dependencies. `gprofiler2` requires internet access when querying the service; the web interface is an alternative for manual enrichment analysis.
 
 Download [00_install_packages.R](https://raw.githubusercontent.com/prodakt/DESeq2-tutorial/main/scripts/00_install_packages.R) and [00_check_installation.R](https://raw.githubusercontent.com/prodakt/DESeq2-tutorial/main/scripts/00_check_installation.R). Run the installation script once, then the readiness check. The check loads packages and verifies the airway data and a full-rank paired design, without running a full analysis.
 

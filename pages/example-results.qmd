@@ -1,0 +1,165 @@
+---
+title: Airway — Example results
+subtitle: Practical workshop and scientific exploration · December 2026
+format:
+  html:
+    toc: true
+    css: [styles.css, sapienza.css]
+---
+
+::: {.course-kicker}
+Documented teaching example · RNA-seq / DESeq2 / g:Profiler
+:::
+
+These are selected results from an actual December 2026 analysis of the airway dataset. Use them to compare methods, inspect figures and discuss the effect of analytical decisions. They are **not** numerical targets for new runs.
+
+[English tutorial](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/README_EN.md) · [English R script](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/airway_EN.R) · [All archived results](https://github.com/prodakt/DESeq2-tutorial/tree/main/example-results/airway)
+
+::: {.seminar-facts}
+::: {.seminar-fact}
+**951 DEG**
+
+Reference analysis (490 up, 461 down)
+:::
+::: {.seminar-fact}
+**833 / 182**
+
+Core DEG across 8 / 13 variants
+:::
+::: {.seminar-fact}
+**109 / 5**
+
+Core functional terms across 8 / 13 variants
+:::
+:::
+
+::: {.callout-note}
+## How these results were prepared
+
+Original figures and tables were copied from the documented run. Additional figures and tables were reconstructed from its saved numerical results and R objects; no new model fitting or online queries were performed for this update. See the [provenance and manifest](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/README.md). The revised R scripts still require an execution check. All figures below are actual archived or data-derived outputs, not illustrations with simulated numbers.
+:::
+
+## Part I — Practical workshop
+
+### Quality control and differential expression
+
+::: {layout-ncol=2}
+![Library sizes (original).](../example-results/airway/01-workshop/figures/library_sizes.svg)
+
+![PCA (original).](../example-results/airway/01-workshop/figures/PCA.svg)
+:::
+
+::: {layout-ncol=2}
+![MA plot (original).](../example-results/airway/01-workshop/figures/MA_publication.svg)
+
+![Volcano plot (original).](../example-results/airway/01-workshop/figures/volcano_restricted.svg)
+:::
+
+::: {layout-ncol=2}
+![Top DEG heatmap (original).](../example-results/airway/01-workshop/figures/top_DEG_heatmap.svg)
+
+![Selected gene expression (original).](../example-results/airway/01-workshop/figures/single_gene_barplot.svg)
+:::
+
+[Full DESeq2 result table](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/01-workshop/tables/DESeq2_all_results.csv) · [DEG table](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/01-workshop/tables/DEG_all.csv) · [Workshop figures](https://github.com/prodakt/DESeq2-tutorial/tree/main/example-results/airway/01-workshop/figures)
+
+### Functional enrichment
+
+![g:Profiler Manhattan plot (original).](../example-results/airway/01-workshop/figures/gprofiler_Manhattan.svg){width=95%}
+
+![GO biological process dot plot (original).](../example-results/airway/01-workshop/figures/GO_BP_dotplot.svg){width=85%}
+
+[Original ORA table](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/01-workshop/tables/gprofiler_ORA.csv)
+
+### Formal minimum-effect test
+
+![Classical DEG selection versus a formal minimum-effect test (reconstructed from saved sets; schematic, not area-proportional).](../example-results/airway/01-workshop/figures/DEG_venn_formal_test.svg){width=80%}
+
+- Why does selecting a large estimated effect after testing against zero differ from formally testing a minimum effect?
+
+## Part II — Scientific exploration
+
+### Q1–Q6: filtering, design and significance
+
+![Number of genes with available statistical results by model and filter (reconstructed).](../example-results/airway/02-scientific-exploration/figures/DESeq2_filter_counts.svg)
+
+![DEG selection by variant (reconstructed).](../example-results/airway/02-scientific-exploration/figures/DEG_selection_by_variant.svg)
+
+::: {layout-ncol=2}
+![Reference versus simple design (reconstructed).](../example-results/airway/02-scientific-exploration/figures/DEG_venn_Simple_design.svg)
+
+![Reference versus stricter effect threshold (reconstructed).](../example-results/airway/02-scientific-exploration/figures/DEG_venn_LFC_2.svg)
+:::
+
+[Variant definitions](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/02-scientific-exploration/tables/DEG_variant_specification.csv) · [Variant summary](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/02-scientific-exploration/tables/DEG_variant_summary.csv)
+
+- Which decisions alter DEG counts and which alter the identities of selected genes?
+- Why can the independent-filtering target alpha alter the set of available adjusted p-values?
+
+### Q7: propagation to functional enrichment
+
+![Common versus variant-specific statistical backgrounds (reconstructed).](../example-results/airway/02-scientific-exploration/figures/GP_section19_terms.svg)
+
+![Similarity of DEG lists versus functional terms (archived original).](../example-results/airway/02-scientific-exploration/figures/FINAL_gene_vs_functional_similarity.svg)
+
+[Combined gene and functional summary](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/02-scientific-exploration/tables/FINAL_DEG_and_functional_summary.csv)
+
+- Does a larger DEG list necessarily imply more enriched terms?
+
+### Q8–Q9: correction, background and direction
+
+![Correction methods by annotation source (reconstructed).](../example-results/airway/02-scientific-exploration/figures/GP_section20_parameters.svg)
+
+::: {layout-ncol=2}
+![Correction-method sets (reconstructed, schematic).](../example-results/airway/02-scientific-exploration/figures/GP_venn_corrections.svg)
+
+![Reference-specific versus default background (reconstructed, schematic).](../example-results/airway/02-scientific-exploration/figures/GP_venn_background.svg)
+:::
+
+![Directional and combined queries (reconstructed).](../example-results/airway/02-scientific-exploration/figures/GP_section20_direction.svg)
+
+![Ranked query results (reconstructed).](../example-results/airway/02-scientific-exploration/figures/GP_section20_ranked.svg)
+
+The archived correction comparison returned 124, 875 and 200 significant terms for g:SCS, FDR and Bonferroni respectively. This is an empirical finding; verify the unusual g:SCS/Bonferroni ordering before generalizing. Both full ranked queries returned no significant terms (all adjusted p-values were 1). The optional new ranked sensitivity experiment has not been run.
+
+[Source-level results](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/02-scientific-exploration/tables/GP_summary_by_source.csv) · [Identifier mapping and effective domains](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/02-scientific-exploration/tables/GP_mapping_and_effective_domain.csv)
+
+- How should the statistical universe be selected? How does source-specific annotation coverage alter effective query and background sizes?
+- How would you investigate the ranked-query observation without selecting parameters simply to maximize significance?
+
+### Q10: robustness of conclusions
+
+![Eight factorial combinations: exclusive DEG intersections (reconstructed UpSet).](../example-results/airway/02-scientific-exploration/figures/DEG_upset_factorial.svg)
+
+![All 13 variants: exclusive DEG intersections (reconstructed UpSet).](../example-results/airway/02-scientific-exploration/figures/DEG_upset_all.svg)
+
+![All functional term sets (reconstructed UpSet).](../example-results/airway/02-scientific-exploration/figures/GP_upset_all.svg)
+
+![Core gene and term counts as decisions are added (reconstructed).](../example-results/airway/02-scientific-exploration/figures/core_progression.svg)
+
+![Core fractions within the union of each family of sets (reconstructed).](../example-results/airway/02-scientific-exploration/figures/core_gene_and_term_summary.svg)
+
+| Comparison | Genes: intersection / union | Terms: intersection / union |
+|---|---:|---:|
+| Eight factorial combinations | 833 / 1038 | 109 / 148 |
+| All 13 variants | 182 / 1136 | 5 / 158 |
+
+- Why does the core set become smaller? Does its size demonstrate biological correctness?
+- Which conclusions are robust, parameter-sensitive, or unsupported by these data?
+
+## Downloads and offline analysis
+
+- [All workshop outputs](https://github.com/prodakt/DESeq2-tutorial/tree/main/example-results/airway/01-workshop)
+- [All scientific comparison outputs](https://github.com/prodakt/DESeq2-tutorial/tree/main/example-results/airway/02-scientific-exploration)
+- [RDS objects, session information and parameters](https://github.com/prodakt/DESeq2-tutorial/tree/main/example-results/airway/03-reproducibility)
+- [File manifest](https://github.com/prodakt/DESeq2-tutorial/blob/main/example-results/airway/manifest.csv)
+
+From the repository root, run:
+
+```r
+source("scripts/03_explore_archived_airway.R")
+```
+
+This reconstructs selected comparisons from the archived objects without remote queries. The optional `scripts/04_ordered_query_sensitivity.R` prepares a new experiment; its online queries are disabled by default. Keep new results in `results/`, separate from these examples.
+
+[Back to the Sapienza seminar](sapienza-2026.qmd)
