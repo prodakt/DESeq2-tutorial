@@ -1,0 +1,7 @@
+"category","n"
+"Input genes",63677
+"After pre-filtering",16139
+"Genes with available padj and finite LFC",15826
+"DEG",951
+"Up-regulated",490
+"Down-regulated",461
