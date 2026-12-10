@@ -18,7 +18,7 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# 2. Wymagane pakiety R ----
+# 2. DO THIS BEFORE THE SEMINAR — instalacja pakietów ----
 # -----------------------------------------------------------------------------
 # Instalacja BiocManager, jeżeli jest potrzebny
 if (!requireNamespace("BiocManager", quietly = TRUE)) {
@@ -32,7 +32,7 @@ bioc_packages <- c("airway", "DESeq2", "SummarizedExperiment",
 # Pakiety CRAN
 cran_packages <- c("RColorBrewer", "pheatmap", "ggplot2", "dplyr",
                    "ggrepel", "gprofiler2", "svglite",
-                   "ggVennDiagram", "ComplexUpset", "patchwork")
+                   "ggVennDiagram")
 
 for (pkg in bioc_packages) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
@@ -56,8 +56,12 @@ library(ggplot2)
 library(dplyr)
 library(ggrepel)
 library(gprofiler2)
+stopifnot(all(vapply(c(bioc_packages, cran_packages), requireNamespace,
+                     logical(1), quietly = TRUE)))
 
-# Kontynuacja sekcji
+# -----------------------------------------------------------------------------
+# 2. DO THIS BEFORE THE SEMINAR — sprawdzenie środowiska ----
+# -----------------------------------------------------------------------------
 # Sprawdzenie środowiska
 R.version.string
 BiocManager::version()
@@ -99,6 +103,17 @@ colnames(cts)
 stopifnot(all(is.finite(cts)), all(cts >= 0),
           all(cts == floor(cts)), !anyDuplicated(rownames(cts)))
 
+# Eksport pełnej macierzy przed filtrowaniem – do udostępnienia na GitHub.
+# FALSE: zachowaj wcześniej pobrane, istniejące pliki.
+export_input_files <- TRUE
+input_dir <- file.path("datasets", "airway")
+dir.create(input_dir, recursive = TRUE, showWarnings = FALSE)
+if (export_input_files) {
+  write.table(data.frame(gene_id = rownames(cts), cts, check.names = FALSE),
+              file.path(input_dir, "counts.tsv"), sep = "\t",
+              quote = FALSE, row.names = FALSE)
+}
+
 # -----------------------------------------------------------------------------
 # 3.3. Metadane próbek ----
 # -----------------------------------------------------------------------------
@@ -112,12 +127,53 @@ stopifnot(identical(colnames(cts), rownames(coldata)))
 # Układ eksperymentu
 with(coldata, table(cell, dex))
 
+# Eksport metadanych z jawnym identyfikatorem próbki.
+if (export_input_files) {
+  write.table(data.frame(sample_id = rownames(coldata), coldata, check.names = FALSE),
+              file.path(input_dir, "coldata.tsv"), sep = "\t",
+              quote = TRUE, row.names = FALSE)
+  writeLines(c(paste("airway version:", packageVersion("airway")),
+               paste("Dimensions:", nrow(cts), "genes x", ncol(cts), "samples"),
+               "Source: Himes et al. (2014), GSE52778; Bioconductor airway"),
+             file.path(input_dir, "data_provenance.txt"))
+}
+
 # -----------------------------------------------------------------------------
 # 3.4. Informacje genomowe ----
 # -----------------------------------------------------------------------------
 # Zobacz, jak zapisano regiony genomowe genów
 head(rowRanges(se), 3)
 head(rowData(se))
+
+# -----------------------------------------------------------------------------
+# 3.5. Klasyczne wczytanie danych z dwóch plików (alternatywa) ----
+# -----------------------------------------------------------------------------
+# Klasyczny import: identyfikatory w pierwszej kolumnie obu plików.
+cts_file <- as.matrix(read.delim(file.path(input_dir, "counts.tsv"),
+                                 row.names = 1, check.names = FALSE))
+coldata_file <- read.delim(file.path(input_dir, "coldata.tsv"),
+                          row.names = 1, check.names = FALSE,
+                          stringsAsFactors = FALSE)
+stopifnot(!anyDuplicated(colnames(cts_file)), !anyDuplicated(rownames(coldata_file)),
+          setequal(colnames(cts_file), rownames(coldata_file)),
+          is.numeric(cts_file), all(is.finite(cts_file)), all(cts_file >= 0),
+          all(cts_file == floor(cts_file)), !anyDuplicated(rownames(cts_file)))
+coldata_file <- coldata_file[colnames(cts_file), , drop = FALSE]
+coldata_file$cell <- factor(coldata_file$cell)
+coldata_file$dex <- factor(coldata_file$dex, levels = c("untrt", "trt"))
+stopifnot(!anyNA(coldata_file$cell), !anyNA(coldata_file$dex),
+          identical(colnames(cts_file), rownames(coldata_file)),
+          identical(as.character(coldata_file$cell), as.character(coldata$cell)),
+          identical(as.character(coldata_file$dex), as.character(coldata$dex)),
+          isTRUE(all.equal(cts_file, cts, check.attributes = TRUE)) ||
+            (identical(dimnames(cts_file), dimnames(cts)) && all(cts_file == cts)))
+# Obiekt alternatywny: można użyć go zamiast obiektu z pakietu w 4.1.
+dds_from_files <- DESeqDataSetFromMatrix(countData = cts_file,
+                                       colData = coldata_file,
+                                       design = ~ cell + dex)
+print(dds_from_files)
+# TRUE: w 4.1 użyj danych z plików; FALSE: zachowaj informacje genomowe z pakietu.
+use_count_files <- FALSE
 
 # -----------------------------------------------------------------------------
 # 4.1. Formuła projektowa ----
@@ -134,7 +190,7 @@ model_matrix
 stopifnot(qr(model_matrix)$rank == ncol(model_matrix))
 
 # Budowa obiektu bezpośrednio z SummarizedExperiment
-dds <- DESeqDataSet(se, design = ~ cell + dex)
+dds <- if (use_count_files) dds_from_files else DESeqDataSet(se, design = ~ cell + dex)
 dds
 design(dds)
 levels(dds$dex)
@@ -188,6 +244,7 @@ theme_publication <- function(base_size = 12) {
 # -----------------------------------------------------------------------------
 # 5.2. Transformacja stabilizująca wariancję (VST) ----
 # -----------------------------------------------------------------------------
+# blind = TRUE: pomija design przy estymacji trendu dyspersji; FALSE: uwzględnia design. VST nie usuwa efektów cell/dex i nie służy do testów DEG.
 # Normalizacja wstępna do eksploracji
 # Właściwe testy nadal będą wykonane na surowych zliczeniach
 dds <- estimateSizeFactors(dds)
@@ -287,6 +344,64 @@ summary(res)
 mcols(res)$description
 
 # -----------------------------------------------------------------------------
+# 6.4.1. Fold change a log2 fold change ----
+# -----------------------------------------------------------------------------
+# FC = 2^LFC, FC = 1 oznacza brak zmiany; log2 daje symetryczne dodatnie i ujemne efekty.
+# Rysunek dydaktyczny: te same zmiany na skali liniowej i log2.
+fc_example <- data.frame(log2FC = -3:3, FC = 2^(-3:3))
+fc_example$change <- factor(sign(fc_example$log2FC), levels = c(-1, 0, 1),
+                            labels = c("Down", "No change", "Up"))
+fc_long <- rbind(data.frame(fc_example, scale = "Fold change", value = fc_example$FC),
+                 data.frame(fc_example, scale = "Log2 fold change", value = fc_example$log2FC))
+fc_ref <- data.frame(scale = c("Fold change", "Log2 fold change"), baseline = c(1, 0))
+fc_plot <- ggplot(fc_long, aes(factor(log2FC), value, fill = change)) +
+  geom_col(width = 0.65) + geom_hline(data = fc_ref, aes(yintercept = baseline), linetype = 2) +
+  geom_text(aes(label = value), vjust = ifelse(fc_long$value < 0, 1.3, -0.3), size = 3) +
+  facet_wrap(~ scale, scales = "free_y", ncol = 1) +
+  scale_fill_manual(values = c(Down = "#4575B4", "No change" = "grey55", Up = "#D73027")) +
+  scale_y_continuous(expand = expansion(mult = c(0.16, 0.16))) +
+  labs(x = "Equivalent log2 fold change", y = NULL, fill = NULL,
+       title = "Fold change vs log2 fold change") + theme_publication()
+print(fc_plot)
+
+# -----------------------------------------------------------------------------
+# 6.4.2. Test Walda – efekt w stosunku do jego niepewności ----
+# -----------------------------------------------------------------------------
+# Wald: z = LFC / SE, dwustronne p = 2*pnorm(-abs(z)). Test dotyczy zerowego efektu.
+wald_example <- data.frame(log2FC = c(1, 1, -1), SE = c(0.2, 1, 0.2))
+wald_example$z <- with(wald_example, log2FC / SE)
+wald_example$pvalue <- 2 * pnorm(-abs(wald_example$z))
+print(wald_example)
+# Weryfikacja na rzeczywistych wynikach, przed shrinkage.
+wald_check <- data.frame(gene_id = rownames(res), LFC = res$log2FoldChange,
+                         SE = res$lfcSE, stat = res$stat, pvalue = res$pvalue)
+wald_check$z_calculated <- with(wald_check, LFC / SE)
+wald_check$p_calculated <- 2 * pnorm(-abs(wald_check$z_calculated))
+print(head(wald_check[order(wald_check$pvalue), ], 6))
+
+# -----------------------------------------------------------------------------
+# 6.4.3. Korekta Benjamini–Hochberg (BH) ----
+# -----------------------------------------------------------------------------
+# BH: sortowanie p, m*p/ranga, minimum bieżące od końca i ograniczenie do 1. Brak padj wymaga diagnostyki, nie zmiany testu na bardziej korzystny.
+bh_example <- data.frame(p = c(0.001, 0.01, 0.025, 0.04, 0.20))
+bh_example$rank <- seq_len(nrow(bh_example))
+bh_example$raw_BH <- with(bh_example, nrow(bh_example) * p / rank)
+bh_example$BH_manual <- pmin(1, rev(cummin(rev(bh_example$raw_BH))))
+bh_example$BH_R <- p.adjust(bh_example$p, method = "BH")
+bh_example$Holm <- p.adjust(bh_example$p, method = "holm")
+bh_example$Bonferroni <- p.adjust(bh_example$p, method = "bonferroni")
+print(bh_example)
+stopifnot(isTRUE(all.equal(bh_example$BH_manual, bh_example$BH_R)))
+# Bez independent filtering: BH na dostępnych nominalnych p.
+res_bh_all <- results(dds, contrast = c("dex", "trt", "untrt"),
+                      alpha = padj_threshold, independentFiltering = FALSE)
+bh_ok <- is.finite(res_bh_all$pvalue)
+print(all.equal(unname(res_bh_all$padj[bh_ok]),
+                unname(p.adjust(res_bh_all$pvalue, "BH")[bh_ok])))
+
+# - Jak zmieni się wartość p przy tym samym LFC i dwukrotnie większym SE?
+# - Dlaczego korekta zależy od liczby i rozkładu wszystkich testów?
+# -----------------------------------------------------------------------------
 # 6.5. Stabilizacja log2FoldChange (LFC shrinkage) ----
 # -----------------------------------------------------------------------------
 coef_name <- "dex_trt_vs_untrt"
@@ -349,6 +464,7 @@ head(DEG)
 # -----------------------------------------------------------------------------
 # 7.4. Formalne testowanie minimalnej wielkości efektu (rozszerzenie) ----
 # -----------------------------------------------------------------------------
+# Porównuj długości list wybranych gene_id, nie liczbę wierszy całych tabel. Formalny test dotyczy |LFC| > próg.
 res_threshold <- results(dds, contrast = c("dex", "trt", "untrt"),
                          alpha = padj_threshold,
                          lfcThreshold = log2FC_threshold,
@@ -357,6 +473,43 @@ summary(res_threshold)
 cat("DEG w formalnym teście progu efektu:",
     sum(res_threshold$padj < padj_threshold, na.rm = TRUE), "\n")
 
+# -----------------------------------------------------------------------------
+# 7.4. Formalne testowanie minimalnej wielkości efektu (rozszerzenie) (fragment 2) ----
+# -----------------------------------------------------------------------------
+# Porównuj długości list wybranych gene_id, nie liczbę wierszy całych tabel. Formalny test dotyczy |LFC| > próg.
+ids_posthoc <- DEG$gene_id
+ids_formal_workshop <- rownames(res_threshold)[which(res_threshold$padj < padj_threshold)]
+formal_workshop_summary <- data.frame(
+  category = c("Post hoc DEG", "Formal effect test", "Shared", "Post hoc only", "Formal only"),
+  n = c(length(ids_posthoc), length(ids_formal_workshop),
+        length(intersect(ids_posthoc, ids_formal_workshop)),
+        length(setdiff(ids_posthoc, ids_formal_workshop)),
+        length(setdiff(ids_formal_workshop, ids_posthoc))))
+print(formal_workshop_summary)
+write.csv(formal_workshop_summary, file.path(out_dir, "formal_effect_comparison.csv"), row.names = FALSE)
+# Venn oparty na oryginalnych gene_id, także w 18.2.
+formal_workshop_venn <- NULL
+if (length(union(ids_posthoc, ids_formal_workshop))) {
+  formal_workshop_venn <- tryCatch({
+    p <- ggVennDiagram::ggVennDiagram(
+    list(A = ids_posthoc, B = ids_formal_workshop), label = "count", label_alpha = 0) +
+    scale_fill_gradient(low = "white", high = "#6699CC") +
+    labs(title = "Post hoc vs formal effect test", caption = "A: Post hoc DEG   |   B: Formal test") +
+    scale_x_continuous(expand = expansion(mult = .20)) +
+    scale_y_continuous(expand = expansion(mult = .15)) +
+    theme(plot.margin = margin(15, 30, 15, 30), plot.caption = element_text(hjust = 0.5))
+    ggplot2::ggplotGrob(p)
+    p
+  }, error = function(e) {
+    message("Venn: ", conditionMessage(e), "; showing exact counts instead.")
+    ggplot(formal_workshop_summary[3:5, ], aes(category, n)) +
+      geom_col(fill = "#6699CC") + labs(x = NULL, y = "Genes", title = "Exact intersection counts") + theme_publication()
+  })
+  print(formal_workshop_venn)
+}
+
+# - Ile genów jest wspólnych, a ile pojawia się wyłącznie w jednym podejściu?
+# - Czy formalny test powinien dać mniej DEG? Sprawdź dane, nie zakładaj relacji zbiorów (independent filtering i korekta mogą się różnić).
 # -----------------------------------------------------------------------------
 # 8. Adnotacja genów ----
 # -----------------------------------------------------------------------------
@@ -401,9 +554,12 @@ cat("Geny bez jednoznacznego symbolu:", sum(is.na(res_tab$symbol)), "\n")
 # -----------------------------------------------------------------------------
 plotDispEsts(dds, main = "Dispersion estimates - airway")
 
+# - Które geny zmieniają położenie po shrinkage i dlaczego?
+# - Czy zmniejszenie |LFC| oznacza zmianę nominalnej istotności testu Walda?
 # -----------------------------------------------------------------------------
 # 9.2.1. Standardowy MA Plot – przed i po shrinkage ----
 # -----------------------------------------------------------------------------
+# Wald: niekurczony LFC; apeglm: stabilizuje oszacowanie efektu, nie zmienia p-value testu Walda.
 # Porównanie efektów przed i po shrinkage na tych samych osiach
 old_par <- par(mfrow = c(1, 2))
 plotMA(res, alpha = padj_threshold, ylim = c(-5, 5), main = "Wald estimates")
@@ -452,7 +608,9 @@ label_ids <- unique(label_ids)
 res_sig[res_sig$gene_id %in% label_ids,
         c("gene_id", "label", "log2FoldChange", "padj", "plot_class")]
 
-# Kontynuacja sekcji
+# -----------------------------------------------------------------------------
+# 9.2.2. Własny MA Plot – cztery kategorie genów (fragment 2) ----
+# -----------------------------------------------------------------------------
 ma_data <- res_sig[is.finite(res_sig$baseMean) & res_sig$baseMean > 0, ]
 ma_data <- ma_data[order(ma_data$plot_class), ]
 ma_labels <- ma_data[ma_data$gene_id %in% label_ids, ]
@@ -477,6 +635,26 @@ print(ma_plot)
 # -----------------------------------------------------------------------------
 vsd <- vst(dds, blind = FALSE)
 head(assay(vsd))
+# Dwa PCA z tego samego zestawu genów – izolujemy wpływ transformacji.
+qc_mat <- assay(vsd_qc)
+fixed_ids <- names(sort(apply(qc_mat, 1, var), decreasing = TRUE))[seq_len(min(500, nrow(qc_mat)))]
+pca_blind_plot_data <- function(obj, title) {
+  z <- prcomp(t(assay(obj)[fixed_ids, , drop = FALSE]))
+  pv <- 100 * z$sdev^2 / sum(z$sdev^2)
+  data.frame(PC1 = z$x[, 1], PC2 = z$x[, 2], sample = rownames(z$x),
+             cell = obj$cell, dex = obj$dex,
+             panel = paste0(title, " (PC1 ", round(pv[1], 1), "%, PC2 ", round(pv[2], 1), "%)"))
+}
+blind_comparison <- rbind(pca_blind_plot_data(vsd_qc, "blind = TRUE"),
+                          pca_blind_plot_data(vsd, "blind = FALSE"))
+blind_pca_plot <- ggplot(blind_comparison, aes(PC1, PC2)) +
+  geom_line(aes(group = cell), color = "grey70") +
+  geom_point(aes(color = dex, shape = cell), size = 3) +
+  geom_text_repel(aes(label = sample), size = 2.7, seed = 42, show.legend = FALSE) +
+  scale_color_manual(values = treatment_colors) + facet_wrap(~ panel, scales = "free") +
+  labs(title = "VST: impact of design-aware dispersion trend", color = "Treatment", shape = "Cell line") +
+  theme_publication()
+print(blind_pca_plot)
 
 # -----------------------------------------------------------------------------
 # 9.4.1. Pełny zakres wykresu ----
@@ -813,6 +991,7 @@ if (!is.null(ranked_res)) {
 # -----------------------------------------------------------------------------
 # 11.1. Porównanie projektu sparowanego i uproszczonego ----
 # -----------------------------------------------------------------------------
+# Paired ~ cell + dex uwzględnia dawcę, simple ~ dex go pomija. Przekątna: równe efekty lub SE. Kolor: klasyfikacja DEG w obu modelach.
 # Rozszerzenie: dodatkowe dopasowanie modelu
 dds_simple <- dds_input
 design(dds_simple) <- ~ dex
@@ -843,14 +1022,42 @@ compare_tab <- data.frame(
   se_paired = res$lfcSE,
   se_simple = res_simple$lfcSE[match(rownames(res), rownames(res_simple))]
 )
-compare_plot <- ggplot(compare_tab, aes(lfc_paired, lfc_simple)) +
-  geom_point(alpha = 0.25, size = 1, na.rm = TRUE) +
+# Kolory informują o identyfikacji DEG w obu modelach.
+in_paired <- compare_tab$gene_id %in% ids_paired
+in_simple <- compare_tab$gene_id %in% ids_simple
+compare_tab$class <- factor(ifelse(in_paired & in_simple, "Both",
+  ifelse(in_paired, "Paired only", ifelse(in_simple, "Simple only", "Neither"))),
+  levels = c("Neither", "Both", "Paired only", "Simple only"))
+compare_tab <- compare_tab[order(compare_tab$class), ]
+model_colors <- c(Neither = "grey75", Both = "#009E73", "Paired only" = "#0072B2", "Simple only" = "#D55E00")
+compare_plot <- ggplot(compare_tab, aes(lfc_paired, lfc_simple, color = class)) +
+  geom_point(alpha = 0.6, size = 1.2, na.rm = TRUE) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
-  labs(x = "Log2FC: paired model", y = "Log2FC: simple model",
-       title = "Effect of experimental design") + coord_equal() + theme_bw()
+  geom_vline(xintercept = c(-log2FC_threshold, log2FC_threshold), linetype = 3) +
+  geom_hline(yintercept = c(-log2FC_threshold, log2FC_threshold), linetype = 3) +
+  scale_color_manual(values = model_colors, drop = FALSE) +
+  labs(x = "Log2FC: paired model (cell + dex)", y = "Log2FC: simple model (dex)",
+       color = "DEG selection", title = "Effect of experimental design") + coord_equal() + theme_publication()
 print(compare_plot)
+compare_se_plot <- ggplot(compare_tab, aes(se_paired, se_simple, color = class)) +
+  geom_point(alpha = 0.55, size = 1, na.rm = TRUE) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2) +
+  scale_color_manual(values = model_colors, drop = FALSE) +
+  coord_equal() + labs(title = "Precision of effect estimates", x = "SE: paired model",
+                        y = "SE: simple model", color = "DEG selection") + theme_publication()
+print(compare_se_plot)
+compare_counts <- model_comparison[model_comparison$category %in% c("Shared", "Paired only", "Simple only"), ]
+compare_counts_plot <- ggplot(compare_counts, aes(category, n, fill = category)) +
+  geom_col(width = 0.7) + geom_text(aes(label = n), vjust = -0.4) +
+  scale_fill_manual(values = c(Shared = "#009E73", "Paired only" = "#0072B2", "Simple only" = "#D55E00")) +
+  scale_y_continuous(expand = expansion(mult = c(0, .12))) +
+  labs(title = "DEG overlap by model", x = NULL, y = "Genes") + theme_publication() + theme(legend.position = "none")
+print(compare_counts_plot)
+write.csv(compare_tab, file.path(out_dir, "model_comparison_by_gene.csv"), row.names = FALSE)
 write.csv(model_comparison, file.path(out_dir, "model_comparison.csv"), row.names = FALSE)
 
+# - Czy zmieniają się głównie oszacowania LFC, czy precyzja ich oszacowania?
+# - Dlaczego poprawny model wybieramy na podstawie projektu eksperymentu, a nie liczby DEG?
 # -----------------------------------------------------------------------------
 # 11.2. Wpływ progów selekcji ----
 # -----------------------------------------------------------------------------
@@ -868,6 +1075,15 @@ threshold_plot <- ggplot(threshold_grid, aes(abs_log2FC, n_DEG,
        color = "Adjusted p threshold") + theme_bw()
 print(threshold_plot)
 
+# - Dlaczego nie normalizujemy zliczeń do TPM przed uruchomieniem DESeq2?
+# - Co oznacza współczynnik `dex_trt_vs_untrt` i dlaczego uwzględniamy `cell`?
+# - Czy widoczna separacja próbek na PCA dowodzi istotności różnicowej ekspresji?
+# - Dlaczego gen może mieć niewielkie `pvalue`, ale brak `padj`?
+# - Czym różnią się wyniki selekcji `padj` + LFC i formalnego testu `lfcThreshold`?
+# - Jak zmienia się MA Plot po zastosowaniu `apeglm`?
+# - Dlaczego w analizie ORA ważne jest tło i czy wszystkie geny genomu są właściwym tłem?
+# - Czy nadreprezentacja genów szlaku oznacza, że szlak jest aktywowany? Jakich dodatkowych danych potrzebowalibyśmy, aby to wykazać?
+# - Czy zmiana ilości RNA genu pozwala wnioskować o zmianach ilości białka lub splicingu?
 # -----------------------------------------------------------------------------
 # 12.1. Eksport tabel ----
 # -----------------------------------------------------------------------------
@@ -933,6 +1149,12 @@ save_figure <- function(plot, name, width = 7, height = 5) {
            width = width, height = height, units = "in", dpi = 600)
   }
 }
+save_figure(fc_plot, "fold_change_vs_log2FC", width = 8, height = 7)
+save_figure(blind_pca_plot, "VST_blind_comparison", width = 11, height = 5)
+if (exists("formal_workshop_venn")) save_figure(formal_workshop_venn, "formal_effect_venn", width = 8, height = 6)
+if (exists("compare_plot")) save_figure(compare_plot, "model_comparison_LFC", width = 8, height = 6)
+if (exists("compare_se_plot")) save_figure(compare_se_plot, "model_comparison_SE", width = 8, height = 6)
+if (exists("compare_counts_plot")) save_figure(compare_counts_plot, "model_comparison_counts")
 save_figure(library_plot, "library_sizes")
 save_figure(pca_plot, "PCA")
 save_figure(ma_plot, "MA_publication", width = 8, height = 6)
@@ -1004,23 +1226,17 @@ write.csv(data.frame(package = pkgs,
 sessionInfo()
 list.files(out_dir)
 
-# =============================================================================
-# CZĘŚĆ II. Scientific Exploration & Discussion ----
-# =============================================================================
-# Q1: Czy pre-filtering zmienia końcowe wyniki?
-# Q2: Jaki wpływ ma model sparowany?
-# Q3: Nominalne p-value vs padj.
-# Q4: Alpha i independent filtering.
-# Q5: Próg FDR 0.05 vs 0.01.
-# Q6: Wielkość efektu, shrinkage i formalny test.
-# Q7: Wpływ list DEG na interpretację funkcjonalną.
-# Q8: Korekcja i próg istotności w g:Profiler.
-# Q9: Wpływ tła statystycznego.
-# Q10: Stabilność genów i terminów.
-# Czy te same dane prowadzą do tych samych wniosków biologicznych?
-# Nie zakładamy z góry małego przecięcia.
-# =============================================================================
-
+# - [Gene Expression Omnibus: GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778).
+# Q1 — Czy usuwanie genów o niskiej ekspresji zmienia końcowe wyniki? — 16–18
+# Q2 — Jak uwzględnienie zmienności biologicznej wpływa na identyfikację DEG? — 11.1, 16–18
+# Q3 — Jakie są konsekwencje stosowania nominalnego p-value zamiast adjusted p-value? — 17–18
+# Q4 — Jak `alpha` i independent filtering wpływają na wyniki? — 16–18
+# Q5 — Jak zmiana progu FDR z 0.05 na 0.01 wpływa na listę DEG? — 17–18
+# Q6 — Jak próg LFC, shrinkage i formalny test minimalnego efektu wpływają na selekcję? — 7.4, 17–18
+# Q7 — Czy odmienne listy DEG prowadzą do podobnych wniosków funkcjonalnych? — 19, 21
+# Q8 — Jak metoda korekcji i próg istotności w g:Profiler wpływają na wzbogacenie? — 20–21
+# Q9 — Jak wybór tła statystycznego wpływa na zidentyfikowane procesy? — 19–21
+# Q10 — Które geny i terminy pozostają stabilne przy zmianie parametrów? — 18, 21–22
 # -----------------------------------------------------------------------------
 # 15. Konfiguracja eksperymentów ----
 comparison_root <- file.path(out_dir, "scientific_exploration")
@@ -1083,6 +1299,7 @@ comparison_models <- list(Filtered = comparison_dds_filtered,
                           Simple = comparison_dds_simple)
 
 # -----------------------------------------------------------------------------
+# F/U: z/bez pre-filteringu; a05/a01: alpha; Simple: ~dex; No_IF: bez independent filtering. Są to pełne tabele, nie listy DEG.
 # 16.2. Tabele wynikowe i niezależne filtrowanie ----
 get_comparison_results <- function(model, a, independent = TRUE) {
   results(model, contrast = comparison_contrast, alpha = a,
@@ -1107,8 +1324,18 @@ filter_diagnostics <- do.call(rbind, lapply(names(comparison_results), function(
 }))
 print(filter_diagnostics)
 comparison_csv(filter_diagnostics, "DESeq2_filter_diagnostics")
+filter_plot_data <- rbind(data.frame(result = filter_diagnostics$result, type = "Input genes", n = filter_diagnostics$input_genes),
+                          data.frame(result = filter_diagnostics$result, type = "Available p", n = filter_diagnostics$available_pvalue),
+                          data.frame(result = filter_diagnostics$result, type = "Available padj", n = filter_diagnostics$available_padj))
+filter_plot <- ggplot(filter_plot_data, aes(result, n, fill = type)) +
+  geom_col(position = "dodge") + labs(title = "Impact of filtering on test availability", x = NULL, y = "Genes", fill = NULL) + comparison_theme
+comparison_save(filter_plot, "DESeq2_filter_counts", 10, 5)
 
+# - Który wariant daje najwięcej genów z dostępnym padj?
+# - Czy brak pre-filteringu oznacza, że wszystkie geny mają obliczone p-value?
+# - Co zmienia się między F_a05 i F_a01, a co pozostaje identyczne?
 # -----------------------------------------------------------------------------
+# variant_spec: rejestr reguł selekcji; 8 kombinacji + 5 dodatkowych wariantów. alpha i cutoff padj są niezależne.
 # 17.1. Rejestr wariantów ----
 variant_spec <- data.frame(
   variant = c("Reference", "No_pre_filter", "Simple_design", "Nominal_p",
@@ -1140,10 +1367,12 @@ variant_spec$independent_filter <- variant_spec$result != "No_IF"
 variant_spec$model <- ifelse(variant_spec$result == "Simple", "~ dex", "~ cell + dex")
 stopifnot(!anyDuplicated(variant_spec$variant))
 print(combination_grid)
+print(variant_spec)
 comparison_csv(combination_grid, "factorial_design")
 comparison_csv(variant_spec, "DEG_variant_specification")
 
 # -----------------------------------------------------------------------------
+# eligible: dostępne kryteria; selected: oba progi spełnione; deg_sets: wybrane gene_id. Up/Down wg znaku efektu.
 # 17.2. Wspólna funkcja selekcji i zachowanie wszystkich wyników ----
 comparison_shrunk <- if (exists("res_shrunk", inherits = FALSE)) res_shrunk else
   lfcShrink(comparison_dds_filtered, coef = "dex_trt_vs_untrt", type = "apeglm")
@@ -1173,6 +1402,19 @@ if (padj_threshold == comparison_fdr && log2FC_threshold == comparison_lfc) {
 stopifnot(all(deg_sets$FDR_001 %in% deg_sets$Reference))
 stopifnot(all(deg_sets$LFC_2 %in% deg_sets$Reference))
 print(lengths(deg_sets))
+selection_preview <- do.call(rbind, lapply(names(variant_tables), function(nm) {
+  x <- variant_tables[[nm]]
+  data.frame(variant = nm, eligible = sum(x$eligible), selected = sum(x$selected),
+             Up = sum(x$direction == "Up"), Down = sum(x$direction == "Down"))
+}))
+print(selection_preview)
+comparison_csv(selection_preview, "DEG_selection_preview")
+selection_long <- rbind(data.frame(variant = selection_preview$variant, direction = "Up", n = selection_preview$Up),
+                        data.frame(variant = selection_preview$variant, direction = "Down", n = selection_preview$Down))
+selection_plot <- ggplot(selection_long, aes(reorder(variant, n, FUN = sum), n, fill = direction)) +
+  geom_col() + coord_flip() + scale_fill_manual(values = c(Up = "#D73027", Down = "#4575B4")) +
+  labs(title = "DEG selected under alternative analytical decisions", x = NULL, y = "Genes", fill = NULL) + comparison_theme
+comparison_save(selection_plot, "DEG_selection_by_variant", 9, 7)
 # Rozszerzenie Q6: formalny test minimalnej wielkości efektu.
 comparison_formal <- results(comparison_models$Filtered, contrast = comparison_contrast,
                              alpha = comparison_alpha, lfcThreshold = comparison_lfc,
@@ -1181,6 +1423,9 @@ formal_ids <- rownames(comparison_formal)[which(comparison_formal$padj < compari
 saveRDS(list(results = comparison_results, variants = variant_tables, formal = comparison_formal),
         file.path(comparison_dir, "DESeq2_comparative_results.rds"))
 
+# - Która decyzja zmienia liczbę genów najsilniej? Czy zmienia proporcję Up/Down?
+# - Czy dwie równie liczne listy muszą zawierać te same geny? Odpowiedź sprawdzimy w 18.
+# - Dlaczego nominalne p-value nie powinno być głównym kryterium w analizie tysięcy genów?
 # -----------------------------------------------------------------------------
 # 18.1. Funkcje porównań zbiorów ----
 jaccard <- function(a, b) {
@@ -1220,30 +1465,94 @@ plot_venn_comparison <- function(sets, title, filename) {
   regions <- as.data.frame(table(region = pattern), stringsAsFactors = FALSE)
   comparison_csv(regions, paste0(filename, "_regions"))
   if (length(sets) < 2) return(invisible(NULL))
-  p <- if (nrow(m)) tryCatch(
-    ggVennDiagram::ggVennDiagram(sets, label = "count", label_alpha = 0) +
+  # Krótkie etykiety A–D na diagramie, pełne nazwy i liczebności pod nim.
+  short <- LETTERS[seq_along(sets)]
+  display_sets <- setNames(sets, short)
+  key <- data.frame(label = short, set = names(sets), n = lengths(sets))
+  comparison_csv(key, paste0(filename, "_labels"))
+  key_lines <- paste0(short, ": ", names(sets), " (n = ", lengths(sets), ")")
+  p <- if (nrow(m)) tryCatch({
+    p0 <- ggVennDiagram::ggVennDiagram(display_sets, label = "count", label_alpha = 0) +
       scale_fill_gradient(low = "white", high = "#6699CC") +
-      labs(title = title, subtitle = paste("Shared by all:", length(Reduce(intersect, sets)))) +
-      theme(plot.title.position = "plot"),
-    error = function(e) NULL) else NULL
+      labs(title = paste(strwrap(title, 65), collapse = "\n"),
+           subtitle = paste("Shared by all:", length(Reduce(intersect, sets))),
+           caption = paste(key_lines, collapse = "\n")) +
+      scale_x_continuous(expand = expansion(mult = .20)) +
+      scale_y_continuous(expand = expansion(mult = .15)) +
+      theme(plot.title.position = "plot", plot.margin = margin(18, 35, 18, 35),
+            plot.caption = element_text(hjust = 0, size = 10), plot.caption.position = "plot")
+    ggplot2::ggplotGrob(p0) # sprawdzenie budowy, zanim rozpocznie się eksport
+    p0
+  }, error = function(e) {message(conditionMessage(e)); NULL}) else NULL
   if (is.null(p)) {
     if (!nrow(regions)) regions <- data.frame(region = "All sets empty", Freq = 0)
     p <- ggplot(regions, aes(Freq, region)) + geom_col(fill = "#6699CC") +
       labs(title = title, subtitle = "Exact intersection counts", x = "Count", y = NULL) + comparison_theme
   }
-  comparison_save(p, filename)
+  comparison_save(p, filename, 10, if (length(sets) > 2) 8 else 7)
 }
+# UpSet w base R – brak zależności od ComplexUpset i patchwork.
+# Rozłączne przecięcia kodujemy jako wzory 0/1 i liczymy tylko raz.
 plot_upset_comparison <- function(sets, title, filename) {
+  if (length(sets) < 2) return(invisible(NULL))
   m <- set_membership(sets, "id")
+  k <- length(sets)
   core_n <- length(Reduce(intersect, sets))
-  patterns <- if (nrow(m)) apply(m[-1], 1, function(x) paste(names(sets)[as.logical(x)], collapse = " + ")) else character(0)
-  comparison_csv(as.data.frame(table(intersection = patterns)), paste0(filename, "_exact_intersections"))
-  if (!nrow(m)) { message(title, ": all sets empty"); return(invisible(NULL)) }
-  p <- ComplexUpset::upset(m, intersect = names(sets), n_intersections = 30,
-                           width_ratio = 0.2, name = "Set") +
-    patchwork::plot_annotation(title = title,
-      subtitle = paste("Exact intersections; shared by every set:", core_n))
-  comparison_save(p, filename, 13, max(6, length(sets) * 0.45 + 3))
+  bits <- if (nrow(m)) apply(m[-1], 1, function(x) paste(as.integer(x), collapse = "")) else character(0)
+  freq <- sort(table(bits), decreasing = TRUE)
+  patterns <- names(freq)
+  all_bits <- paste(rep("1", k), collapse = "")
+  # Osobny wiersz dla pełnego przecięcia nawet gdy zero.
+  if (!all_bits %in% patterns) {
+    patterns <- c(patterns, all_bits)
+    freq <- c(as.integer(freq), 0L)
+  } else freq <- as.integer(freq)
+  mat <- t(vapply(strsplit(patterns, "", fixed = TRUE), as.integer, integer(k)))
+  labels <- apply(mat, 1, function(z) paste(names(sets)[z == 1], collapse = " + "))
+  exact <- data.frame(intersection = labels, n = freq, shared_by_all = patterns == all_bits)
+  stopifnot(sum(exact$n) == nrow(m), sum(exact$n[exact$shared_by_all]) == core_n,
+            all(as.numeric(crossprod(exact$n, mat)) == as.numeric(lengths(sets))))
+  comparison_csv(exact, paste0(filename, "_exact_intersections"))
+  comparison_csv(data.frame(set = names(sets), n = lengths(sets)), paste0(filename, "_set_sizes"))
+  keep <- unique(c(head(order(freq, decreasing = TRUE), 30), which(patterns == all_bits)))
+  shown <- mat[keep, , drop = FALSE]; n <- freq[keep]
+  draw_upset <- function() {
+    old <- par(no.readonly = TRUE); on.exit({layout(matrix(1L)); par(old)}, add = TRUE)
+    layout(matrix(c(1, 2), 2, 1), heights = c(3, max(2, k * 0.35)))
+    left <- min(26, max(10, max(nchar(names(sets))) * 0.62 + 3))
+    par(mar = c(0.6, left, 4.5, 1.5), xaxs = "i")
+    x <- seq_along(n); ymax <- max(1, max(n))
+    plot(NA, xlim = c(0.4, length(n) + 0.6), ylim = c(0, ymax * 1.22),
+         xaxt = "n", xlab = "", ylab = "Intersection size", bty = "n")
+    rect(x - .32, 0, x + .32, n, col = ifelse(patterns[keep] == all_bits, "#D55E00", "#3979B9"), border = NA)
+    text(x, n, labels = n, pos = 3, cex = .7, xpd = NA)
+    title(main = paste(strwrap(title, 78), collapse = "\n"), cex.main = 1)
+    mtext(paste("Exact intersections; shared by every set:", core_n), side = 3, line = .2, cex = .8)
+    par(mar = c(2.2, left, 0.3, 1.5), xaxs = "i", yaxs = "i")
+    plot(NA, xlim = c(0.4, length(n) + 0.6), ylim = c(.5, k + .5),
+         axes = FALSE, xlab = "", ylab = "", bty = "n")
+    y <- rev(seq_len(k))
+    axis(2, at = y, labels = paste0(names(sets), " (", lengths(sets), ")"), las = 1, tick = FALSE, cex.axis = .72)
+    for (i in seq_along(n)) {
+      points(rep(i, k), y, pch = 16, col = "grey85", cex = .8)
+      hit <- y[shown[i, ] == 1]
+      if (length(hit) > 1) segments(i, min(hit), i, max(hit), lwd = 1.6)
+      points(rep(i, length(hit)), hit, pch = 16, col = "#263746", cex = .9)
+    }
+    mtext("Filled dots define exact membership; numbers at left are total set sizes.", side = 1, line = .7, cex = .75)
+  }
+  # Eksport bez ggplot/patchwork. Każde urządzenie jest zamykane także przy błędzie.
+  w <- max(13, length(n) * .34 + 5); h <- max(6, k * .36 + 3.5)
+  for (ext in c("pdf", "svg", "png")) {
+    path <- file.path(comparison_dir, paste0(filename, ".", ext))
+    if (ext == "pdf") grDevices::pdf(path, width = w, height = h)
+    if (ext == "svg") svglite::svglite(path, width = w, height = h)
+    if (ext == "png") grDevices::png(path, width = w, height = h, units = "in", res = 600)
+    tryCatch(draw_upset(), finally = grDevices::dev.off())
+  }
+  # RStudio może mieć za mały panel Plots; eksport pozostaje dostępny.
+  tryCatch(draw_upset(), error = function(e) message("Open exported UpSet PDF: ", conditionMessage(e)))
+  invisible(exact)
 }
 
 # -----------------------------------------------------------------------------
@@ -1307,6 +1616,12 @@ variant_summary <- do.call(rbind, lapply(names(variant_tables), function(nm) {
 print(variant_summary)
 comparison_csv(variant_summary, "DEG_variant_summary")
 
+# - Czy wszystkie różnice wynikają z liczby dostępnych testów?
+# - Czy zmiana projektu daje większy efekt niż zmiana cutoff?
+# - Dlaczego `FDR_001` musi być podzbiorem referencji, ale `Alpha_001` nie musi?
+# - Czy geny wybrane we wszystkich wariantach mają większe efekty?
+# - Czy zmiana znaku LFC przy alternatywnym modelu jest widoczna?
+# - Czy formalny test efektu i post hoc filtr odpowiadają na to samo pytanie?
 # -----------------------------------------------------------------------------
 # 19.1. Listy wejściowe i kontrola tła ----
 to_ensembl <- function(x) sort(unique(sub("\\.[0-9]+$", "", x[!is.na(x) & nzchar(x)])))
@@ -1408,6 +1723,76 @@ saveRDS(list(shared = gp_list_runs, own = gp_own_runs, queries = gp_queries,
         file.path(comparison_dir, "GP_DEG_variants.rds"))
 
 # -----------------------------------------------------------------------------
+# Porównaj liczbę terminów i Jaccard przy wspólnym/własnym tle. NA nie jest zerem.
+# 19.4. Funkcja tabeli i wykresów do dalszych eksperymentów ----
+gp_summary_by_source <- function(runs, reference, threshold = gp_threshold, query_sizes = NULL) {
+  good <- gp_usable(runs)
+  reference_terms <- if (reference %in% good) gp_terms(runs[[reference]], threshold) else NULL
+  tab <- do.call(rbind, lapply(names(runs), function(nm) {
+    usable <- nm %in% good
+    terms <- if (usable) gp_terms(runs[[nm]], threshold) else NULL
+    sources <- c(comparison_sources, "ALL")
+    n <- if (usable) c(vapply(comparison_sources, function(src)
+      sum(startsWith(terms, paste0(src, "::"))), integer(1)), length(terms)) else rep(NA_integer_, length(sources))
+    data.frame(variant = nm, source = sources, n_terms = n,
+               status = runs[[nm]]$status, comparable = usable,
+               input_genes = if (is.null(query_sizes)) NA_integer_ else unname(query_sizes[nm]),
+               Jaccard = if (usable && reference %in% good) jaccard(terms, reference_terms) else NA_real_)
+  }))
+  tab
+}
+plot_gp_summary <- function(tab, title, filename, group_col = NULL) {
+  d <- tab[tab$source != "ALL" & !is.na(tab$n_terms), ]
+  totals <- tab[tab$source == "ALL", ]
+  lev <- rev(unique(tab$variant))
+  d$variant <- factor(d$variant, levels = lev)
+  totals$variant <- factor(totals$variant, levels = lev)
+  totals$display_n <- ifelse(is.na(totals$n_terms), 0, totals$n_terms)
+  totals$display_label <- ifelse(is.na(totals$n_terms), "NA", as.character(totals$n_terms))
+  p <- ggplot(d, aes(variant, n_terms, fill = source)) + geom_col() +
+    geom_text(data = totals, aes(variant, display_n, label = display_label), inherit.aes = FALSE,
+              hjust = -0.15, size = 3) + coord_flip(clip = "off") +
+    scale_x_discrete(drop = FALSE) + scale_y_continuous(expand = expansion(mult = c(0, .18), add = c(0, 1))) +
+    labs(title = title, subtitle = "NA: unavailable or incomparable; 0: valid result, no significant terms",
+         x = NULL, y = "Significant functional terms", fill = "Source") + comparison_theme +
+    theme(plot.margin = margin(8, 24, 8, 8))
+  if (!is.null(group_col)) p <- p + facet_wrap(as.formula(paste("~", group_col)), ncol = 1)
+  comparison_save(p, filename, 10, max(6, length(unique(tab$variant)) * .42 + if (is.null(group_col)) 2 else 6))
+}
+summary_shared <- gp_summary_by_source(gp_list_runs, "Reference", query_sizes = lengths(gp_queries))
+summary_own <- gp_summary_by_source(gp_own_runs, "Reference", query_sizes = lengths(gp_queries))
+summary_shared$background <- "Common"; summary_own$background <- "Variant-specific"
+section19_summary <- rbind(summary_shared, summary_own)
+# Bezpośrednie porównanie tła przy tej samej liście genów.
+section19_background <- data.frame(variant = names(gp_queries),
+  Jaccard = vapply(names(gp_queries), function(nm) {
+    if (!nm %in% gp_usable(gp_list_runs) || !nm %in% gp_usable(gp_own_runs)) return(NA_real_)
+    a <- gp_list_runs[[nm]]; b <- gp_own_runs[[nm]]
+    va <- gp_version(a); vb <- gp_version(b)
+    if (!is.na(va) && !is.na(vb) && va != vb) return(NA_real_)
+    jaccard(gp_terms(a), gp_terms(b))
+  }, numeric(1)))
+print(section19_background)
+comparison_csv(section19_background, "GP_section19_background_Jaccard")
+section19_summary$common_vs_own_Jaccard <- section19_background$Jaccard[match(section19_summary$variant, section19_background$variant)]
+print(section19_summary[section19_summary$source == "ALL", ])
+comparison_csv(section19_summary, "GP_section19_summary")
+plot_gp_summary(section19_summary, "Functional enrichment by DEG list and background", "GP_section19_terms", "background")
+# Jaccard wszystkich terminów w odniesieniu do referencji, osobno dla obu rodzajów tła.
+section19_j <- section19_summary[section19_summary$source == "ALL" & is.finite(section19_summary$Jaccard), ]
+if (nrow(section19_j)) {
+  p19 <- ggplot(section19_j, aes(variant, Jaccard, color = background)) +
+    geom_point(size = 3, position = position_dodge(width = .5)) + coord_flip() +
+    scale_y_continuous(limits = c(0, 1)) + labs(title = "Functional similarity to reference",
+      x = NULL, y = "Jaccard", color = "Background") + comparison_theme
+  comparison_save(p19, "GP_section19_Jaccard", 9, 7)
+}
+
+# - Czy wzrost liczby DEG powoduje wzrost liczby terminów GO, KEGG i Reactome?
+# - Które listy mają podobną liczbę terminów, lecz mały Jaccard? Odczytaj terminy w 21.
+# - Czy przy wspólnym tle zmiana listy genów wpływa na wyniki bardziej niż zmiana tła dla tej samej listy?
+# - Które odpowiedzi są niedostępne i dlaczego nie wolno traktować ich jako zera?
+# -----------------------------------------------------------------------------
 # 20.1. GP1–GP5: korekcja, istotność i tło ----
 gp_reference_query <- gp_queries$Reference
 gp_reference_bg <- gp_backgrounds$Reference
@@ -1445,6 +1830,42 @@ comparison_csv(gp_status(gp_rank_runs), "GP_rank_status")
 saveRDS(list(parameters = gp_parameter_runs, direction = gp_direction_runs, ranked = gp_rank_runs),
         file.path(comparison_dir, "GP_parameter_results.rds"))
 
+# -----------------------------------------------------------------------------
+# Jedna lista, różne korekty, progi i tło; oddzielnie listy kierunkowe i ordered query.
+# 20.3. Tabele i wykresy podsumowujące ----
+section20_params <- gp_summary_by_source(gp_parameter_runs, "gSCS")
+section20_strict <- gp_summary_by_source(gp_parameter_runs["gSCS"], "gSCS", threshold = 0.01)
+section20_strict$variant <- "gSCS_0.01"
+# Jaccard względem gSCS przy 0.05, a nie względem samej listy 0.01.
+if ("gSCS" %in% gp_usable(gp_parameter_runs)) {
+  section20_strict$Jaccard <- jaccard(gp_terms(gp_parameter_runs$gSCS, 0.01),
+                                      gp_terms(gp_parameter_runs$gSCS, gp_threshold))
+}
+section20_params <- rbind(section20_params, section20_strict)
+section20_direction <- gp_summary_by_source(gp_direction_runs, "All_DEG")
+section20_ranked <- gp_summary_by_source(gp_rank_runs, "ORA")
+print(section20_params[section20_params$source == "ALL", ])
+print(section20_direction[section20_direction$source == "ALL", ])
+print(section20_ranked[section20_ranked$source == "ALL", ])
+comparison_csv(section20_params, "GP_section20_parameter_summary")
+comparison_csv(section20_direction, "GP_section20_direction_summary")
+comparison_csv(section20_ranked, "GP_section20_ranked_summary")
+plot_gp_summary(section20_params, "Effect of g:Profiler correction, threshold and background", "GP_section20_parameters")
+plot_gp_summary(section20_direction, "All, up- and down-regulated genes", "GP_section20_direction")
+plot_gp_summary(section20_ranked, "ORA vs ordered queries", "GP_section20_ranked")
+param_j <- section20_params[section20_params$source == "ALL" & is.finite(section20_params$Jaccard), ]
+if (nrow(param_j)) {
+  p20 <- ggplot(param_j, aes(reorder(variant, Jaccard), Jaccard)) +
+    geom_col(fill = "#3979B9") + coord_flip() + scale_y_continuous(limits = c(0, 1)) +
+    labs(title = "Functional similarity to g:SCS (0.05)", x = NULL, y = "Jaccard") + comparison_theme
+  comparison_save(p20, "GP_section20_parameter_Jaccard", 8, 5)
+}
+
+# - Ile terminów pozostaje po zmianie g:SCS na FDR lub Bonferroni? Czy różnią się źródła?
+# - Czy termin istotny przy g:SCS 0.05 pozostanie istotny przy 0.01? A przy innej korekcie?
+# - Czy użycie całego adnotowanego genomu zamiast tła eksperymentalnego jest uzasadnione?
+# - Czy wnioski dla Up i Down są takie same? Dlaczego ORA i ordered query nie odpowiadają na to samo pytanie?
+# - Które procesy są stabilne mimo zmiany metody? Zidentyfikuj je w 21.
 # -----------------------------------------------------------------------------
 # 21.1. Zbiory terminów i eksport pełnych tabel ----
 gp_sets <- function(runs) {
@@ -1615,11 +2036,11 @@ saveRDS(list(spec = variant_spec, factorial = combination_grid,
 capture.output(sessionInfo(), file = file.path(comparison_dir, "sessionInfo.txt"))
 print(list.files(comparison_dir))
 
-# 22.2. Dyskusja naukowa ----
-# Q1–Q2: Która decyzja zmienia listę DEG bardziej: pre-filtering czy model?
-# Q3–Q5: Które relacje zbiorów wynikają z definicji, a które z danych?
-# Q6: Czy duży LFC oznacza wiarygodny efekt?
-# Q7: Czy stabilność funkcjonalna jest większa niż stabilność list DEG?
-# Q8–Q9: Czy więcej istotnych terminów oznacza lepszą analizę?
-# Q10: Co wymaga niezależnej walidacji?
-# Zadanie końcowe: wskaż wniosek stabilny, wrażliwy na decyzje oraz nierozstrzygalny.
+
+# 22.2. Pytania końcowe ----
+# - **Q1–Q2:** Która decyzja zmienia listę DEG bardziej – usuwanie nisko eksprymowanych genów czy uproszczenie modelu? Jak odróżnić efekt biologiczny od zmienności między dawcami?
+# - **Q3–Q5:** Dlaczego nominalne p-value nie wystarcza do kontroli FDR? Czy zmiana `alpha` działa tak samo jak zmiana końcowego cutoff? Które relacje zbiorów wynikają matematycznie z definicji, a które wynikają z danych?
+# - **Q6:** Czy duże oszacowanie LFC oznacza wiarygodny efekt? Czy shrinkage i formalny test efektu powinny dawać taką samą listę?
+# - **Q7:** Czy niewielka zmiana listy genów może doprowadzić do dużej zmiany listy terminów? Czy podobieństwo funkcjonalne może być większe niż podobieństwo list DEG?
+# - **Q8–Q9:** Jak zmieniają się wyniki po zastosowaniu innej korekcji lub innego tła? Czy większa liczba terminów oznacza lepszą analizę? Jak uzasadnić wybór tła dla własnych danych?
+# - **Q10:** Czy geny i procesy wspólne wszystkim wariantom są najlepszymi kandydatami do dalszej walidacji? Co z genami wrażliwymi na parametry? Jakie dane niezależne, np. RT-qPCR, byłyby potrzebne do potwierdzenia wniosków?

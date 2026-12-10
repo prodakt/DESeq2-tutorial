@@ -1,6 +1,6 @@
 # Install packages for both airway sessions (workshop and scientific exploration).
 cran <- c("BiocManager", "RColorBrewer", "pheatmap", "ggplot2", "dplyr",
-          "ggrepel", "gprofiler2", "svglite", "ggVennDiagram", "ComplexUpset", "patchwork")
+          "ggrepel", "gprofiler2", "svglite", "ggVennDiagram")
 missing <- cran[!vapply(cran, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) install.packages(missing, repos = "https://cloud.r-project.org")
 bioc <- c("airway", "DESeq2", "SummarizedExperiment", "apeglm", "AnnotationDbi", "org.Hs.eg.db")

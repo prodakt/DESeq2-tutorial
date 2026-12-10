@@ -6,6 +6,8 @@ project:
   - pages/*.qmd
   resources:
   - scripts/*.R
+  - example-results/airway/01-workshop/figures/*.svg
+  - example-results/airway/02-scientific-exploration/figures/*.svg
 website:
   title: DESeq2 Tutorial
   description: RNA-seq differential expression analysis, functional enrichment and
@@ -22,6 +24,8 @@ website:
       text: Exercises
     - href: pages/datasets.qmd
       text: Datasets
+    - href: pages/example-results.qmd
+      text: Example results
     - href: pages/resources.qmd
       text: Resources
     - href: pages/seminars.qmd

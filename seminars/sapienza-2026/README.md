@@ -14,7 +14,7 @@ Bioinformatic analysis is not merely a sequence of computational procedures. Eve
 In the biological experiment, we investigate the transcriptional response to dexamethasone. In the bioinformatic experiment, we investigate how analytical choices shape the results obtained from the same data. The aim is to evaluate robustness, not to choose parameters that produce a desired result.
 :::
 
-Teaching and discussion will be in Italian. The English and Italian translations of the extended airway tutorial are planned; the current full tutorial and R script are in Polish, with English plot labels and output tables. The official reference materials and this seminar programme are in English.
+Teaching and discussion will be in Italian. The full tutorial, R script, plot labels, result tables and seminar programme are available in English.
 
 ## Two complementary sessions
 
@@ -31,7 +31,7 @@ A guided, hands-on workflow based on the official Bioconductor materials and the
 - Select and annotate DEG; produce PCA, MA, Volcano, heatmaps and expression plots.
 - Introduce functional enrichment with g:Profiler and prepare publication-oriented tables and figures.
 
-[Airway tutorial — Part I (Polish, working version)](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/README.md) · [R script](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/airway.R)
+[Airway tutorial — Part I (English)](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/README_EN.md) · [R script](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/airway_EN.R)
 :::
 
 ::: {.seminar-session .session-exploration}
@@ -46,7 +46,7 @@ A research-oriented session: formulate predictions, modify analytical choices, c
 - Propagate alternative DEG lists to g:Profiler; compare correction methods, significance thresholds and statistical backgrounds.
 - Identify robust and parameter-sensitive genes and functional terms; critically evaluate the biological conclusions.
 
-[Airway tutorial — Part II (scientific exploration)](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/README.md#część-ii-eksperymenty-bioinformatyczne-i-dyskusja-naukowa) · [R script — sections 15–22](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/airway.R)
+[Airway tutorial — Part II (scientific exploration)](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/README_EN.md#part-ii-scientific-exploration-and-discussion) · [R script — sections 15–22](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/airway/airway_EN.R)
 :::
 :::
 
@@ -77,6 +77,10 @@ These questions are shared across the seminar programme, the airway tutorial and
 
 **Core in-class experiments:** Q1, Q3–Q5, Q7–Q9. The full script contains additional analyses for group work or independent exploration. Not every model or online query needs to be run live in two hours; results from an earlier documented run may support discussion if needed.
 
+## Archived example results
+
+[Explore the example results](https://prodakt.github.io/DESeq2-tutorial/pages/example-results.html) from a documented December 2026 run. Compare the archived tables and figures in class or use the offline R helper without repeating g:Profiler queries. These examples are not expected numerical targets for future software or database versions.
+
 ## Core references and teaching materials
 
 - [Official rnaseqGene workflow](https://bioconductor.org/packages/release/workflows/vignettes/rnaseqGene/inst/doc/rnaseqGene.html)
@@ -85,4 +89,4 @@ These questions are shared across the seminar programme, the airway tutorial and
 - [g:Profiler web interface](https://biit.cs.ut.ee/gprofiler/gost) and [documentation](https://biit.cs.ut.ee/gprofiler/page/docs)
 - [Scientific visualization](https://github.com/prodakt/DESeq2-tutorial/blob/main/tutorials/visualization/README.md)
 
-The precise distribution of time will remain flexible to allow scientific discussion. The detailed schedule and venue will be communicated separately. The extended Polish tutorial is a working version pending execution checks and translation.
+The precise distribution of time will remain flexible to allow scientific discussion. The detailed schedule and venue will be communicated separately. The revised scripts and website have been checked for consistency; full execution and rendering checks remain recommended before teaching.
