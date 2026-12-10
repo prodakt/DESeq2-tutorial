@@ -1,8 +1,7 @@
-## Datasets
+# Example results
 
-| Dataset | Organism | Teaching use |
-|---|---|---|
-| [airway](https://github.com/prodakt/DESeq2-tutorial/blob/main/datasets/airway/README.md) | *Homo sapiens* | Paired differential expression; provisional choice for the English seminar |
-| [pasilla](https://github.com/prodakt/DESeq2-tutorial/blob/main/datasets/pasilla/README.md) | *Drosophila melanogaster* | Original Polish example |
+Selected documented teaching outputs, separate from local `results/` and input `datasets/`. Each dataset has its own archive, with provenance, tables, figures and reproducibility objects.
 
-Data are obtained from the original Bioconductor packages. This repository does not redistribute the source packages or raw FASTQ files.
+- [Airway — December 2026](airway/README.md)
+
+These are historical examples, not mandatory outputs from future versions of R, Bioconductor or annotation services.
